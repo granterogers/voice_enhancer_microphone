@@ -1,0 +1,340 @@
+// A simulated audio host for the browser: dev server, Playwright, website demo.
+// URL parameters (for tests and screenshots):
+//   ?state=open|hold|ducked|muted|manual_mute|bypassed  freeze the meters in one gate state
+//   ?onboarded=0                                        start in onboarding
+//   ?advanced=1                                         open the Advanced panel
+//   ?cable=0                                            simulate VB-CABLE missing
+//   ?idle=1                                             no app is reading the mic
+
+import type { Bridge, Unlisten } from "./bridge";
+import defaults from "./defaults.json";
+import { applySimple } from "./format";
+import type {
+  EngineParams,
+  Endpoint,
+  GateState,
+  HostStatus,
+  LatencyReport,
+  Preset,
+  Settings,
+  Snapshot,
+  UiMeters,
+} from "./types";
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+export const DEFAULT_SETTINGS: Settings = {
+  onboarded: true,
+  advanced: false,
+  capture_id: null,
+  active_preset: "quiet-room",
+  hotkey_mute: "Ctrl+Alt+M",
+  hotkey_bypass: "Ctrl+Alt+B",
+  autostart: true,
+  start_minimized: false,
+  close_to_tray: true,
+  ssid_rules: [],
+  check_updates: false,
+  suggest_speaker_mode: true,
+};
+
+const DEVICES: Endpoint[] = [
+  { id: "{mic-1}", name: "Microphone (Shure MV7)", is_default: true, is_headphones: false },
+  {
+    id: "{mic-2}",
+    name: "Headset Microphone (Jabra Evolve2 65)",
+    is_default: false,
+    is_headphones: true,
+  },
+  {
+    id: "{mic-3}",
+    name: "Microphone Array (Realtek Audio)",
+    is_default: false,
+    is_headphones: false,
+  },
+];
+
+/** Deterministic pseudo-speech envelope: phrases of 1.2–2.6 s separated by 0.8–3 s pauses. */
+export function speechEnvelope(t: number): number {
+  const cycle = 5.2;
+  const k = Math.floor(t / cycle);
+  const ph = t - k * cycle;
+  const len = 1.2 + ((k * 0.37) % 1.4);
+  if (ph > len) return 0;
+  const syl = Math.abs(Math.sin((Math.PI * ph) / 0.19)) ** 0.6;
+  const fade = Math.min(1, ph / 0.03, (len - ph) / 0.08);
+  return syl * fade;
+}
+
+/** Gate state machine with the engine's default timings (hold 400 ms, mute after 2.5 s). */
+export class MockGate {
+  state: GateState = "muted";
+  private since = 0;
+  step(t: number, speaking: boolean): GateState {
+    if (speaking) {
+      this.state = "open";
+      this.since = t;
+    } else if (this.state === "open" || this.state === "hold") {
+      this.state = t - this.since < 0.4 ? "hold" : "ducked";
+    } else if (this.state === "ducked" && t - this.since > 2.5) {
+      this.state = "muted";
+    }
+    return this.state;
+  }
+}
+
+export function createMockBridge(): Bridge {
+  const q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+  const frozen = q.get("state") as GateState | null;
+  let presets: Preset[] = clone(defaults.presets as Preset[]);
+  let params: EngineParams = clone(defaults.params as EngineParams);
+  let settings: Settings = {
+    ...DEFAULT_SETTINGS,
+    onboarded: q.get("onboarded") !== "0",
+    advanced: q.get("advanced") === "1",
+  };
+  let muted = frozen === "manual_mute";
+  let bypass = frozen === "bypassed";
+  let monitor = false;
+  let recording: HostStatus["recording"] = "idle";
+  let calib: HostStatus["calibration"] = "idle";
+  const cableMissing = q.get("cable") === "0";
+  const idle = q.get("idle") === "1";
+  const meterCbs = new Set<(m: UiMeters) => void>();
+  const statusCbs = new Set<(s: HostStatus) => void>();
+  const paramCbs = new Set<(p: EngineParams, id: string) => void>();
+  const gate = new MockGate();
+  const t0 = performance.now();
+
+  const latency = (): LatencyReport => {
+    const den = params.denoiser === "dfn3" ? 30 : 10;
+    const look = params.gate.lookahead_ms;
+    return {
+      denoiser_ms: params.denoiser === "off" ? 0 : den,
+      pipeline_ms: params.denoiser === "off" ? 0 : 10,
+      gate_lookahead_ms: look,
+      limiter_ms: 1.5,
+      engine_total_ms: (params.denoiser === "off" ? 0 : den + 10) + look + 1.5 + 0.33,
+    };
+  };
+
+  const status = (): HostStatus => ({
+    running: true,
+    backend: "demo",
+    error: null,
+    vb_cable_missing: cableMissing,
+    capture_name: DEVICES.find((d) => d.id === settings.capture_id)?.name ?? DEVICES[0]!.name,
+    render_name: cableMissing ? "" : "CABLE Input (VB-Audio Virtual Cable)",
+    idle,
+    live_in: idle ? [] : [{ pid: 4242, app: "Microsoft Teams", active: true }],
+    cpu_load: params.denoiser === "dfn3" ? 0.31 : params.denoiser === "rnnoise" ? 0.03 : 0.24,
+    latency_ms: latency().engine_total_ms,
+    io_latency_ms: 10,
+    late_blocks: 0,
+    blocks: Math.round((performance.now() - t0) / 10),
+    manual_mute: muted,
+    calibration: calib,
+    calib_floor_db: calib === "done" ? -62.4 : null,
+    calib_suggested_trim_db: calib === "done" ? 3.5 : null,
+    calib_talker_db: calib === "done" ? -23.1 : null,
+    ml_decision: "worker (inline p99 5.8 ms > 3 ms)",
+    denoiser: params.denoiser,
+    rebuilding: false,
+    ssid: "Home-5G",
+    recording,
+    monitor,
+  });
+
+  const meters = (): UiMeters => {
+    const t = (performance.now() - t0) / 1000;
+    const env = frozen
+      ? frozen === "open" || frozen === "hold" || frozen === "bypassed"
+        ? 0.8
+        : 0
+      : speechEnvelope(t);
+    const noise = 0.004 + 0.002 * Math.sin(t * 7.3);
+    const inLin = Math.max(noise * 4, env * 0.18);
+    const g: GateState = frozen
+      ? frozen
+      : muted
+        ? "manual_mute"
+        : bypass
+          ? "bypassed"
+          : gate.step(t, env > 0.05);
+    const gateGain =
+      g === "open" || g === "hold" || g === "bypassed"
+        ? 1
+        : g === "ducked"
+          ? 0.0316
+          : g === "muted"
+            ? 0
+            : 0;
+    const outLin = bypass ? inLin : env * 0.25 * gateGain + (g === "ducked" ? 1e-4 : 0);
+    const db = (v: number) => (v > 1e-6 ? 20 * Math.log10(v) : -120);
+    return {
+      in_peak_db: db(inLin * 1.9),
+      in_rms_db: db(inLin),
+      out_peak_db: db(outLin * 1.7),
+      out_rms_db: db(outLin),
+      gate: g,
+      gate_gain: gateGain,
+      vad: env > 0.05 ? 0.92 : 0.04,
+      comp_gr_db: env * 4.5,
+      limiter_gr_db: env > 0.95 ? 0.6 : 0,
+      deesser_gr_db: env * 1.2,
+      leveler_db: 2.4,
+      noise_floor_db: -63.5,
+    };
+  };
+
+  let meterTimer: ReturnType<typeof setInterval> | null = null;
+  let statusTimer: ReturnType<typeof setInterval> | null = null;
+  const ensureTimers = () => {
+    meterTimer ??= setInterval(() => {
+      const m = meters();
+      meterCbs.forEach((cb) => cb(m));
+    }, 33);
+    statusTimer ??= setInterval(() => {
+      const s = status();
+      statusCbs.forEach((cb) => cb(s));
+    }, 1000);
+  };
+  const pushStatus = () => {
+    const s = status();
+    statusCbs.forEach((cb) => cb(s));
+  };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  return {
+    kind: "mock",
+    async snapshot(): Promise<Snapshot> {
+      return {
+        version: defaults.version,
+        params: clone(params),
+        presets: clone(presets),
+        settings: clone(settings),
+        devices: clone(DEVICES),
+        status: status(),
+        latency: latency(),
+      };
+    },
+    async setParams(p) {
+      params = clone(p);
+      bypass = p.bypass_all;
+    },
+    async setSimple(s) {
+      params = applySimple(params, s);
+      return clone(params);
+    },
+    async applyPreset(id) {
+      const pr = presets.find((x) => x.id === id);
+      if (!pr) throw new Error(`unknown preset ${id}`);
+      params = { ...clone(pr.params), input_trim_db: params.input_trim_db };
+      settings.active_preset = id;
+      return clone(params);
+    },
+    async savePreset(name, p) {
+      const id =
+        "user-" +
+        name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "");
+      presets = presets.filter((x) => x.id !== id);
+      presets.push({ id, name, description: "Your preset", builtin: false, params: clone(p) });
+      settings.active_preset = id;
+      return clone(presets);
+    },
+    async deletePreset(id) {
+      presets = presets.filter((x) => x.builtin || x.id !== id);
+      return clone(presets);
+    },
+    async setMute(m) {
+      muted = m;
+      pushStatus();
+    },
+    async setBypass(b) {
+      bypass = b;
+      params.bypass_all = b;
+    },
+    async startCalibration(skipSpeech) {
+      calib = "silence";
+      pushStatus();
+      await wait(3000);
+      if (!skipSpeech) {
+        calib = "speech";
+        pushStatus();
+        await wait(3000);
+      }
+      calib = "done";
+      pushStatus();
+    },
+    async applyCalibration() {
+      params.input_trim_db = 3.5;
+      calib = "idle";
+      return clone(params);
+    },
+    async listDevices() {
+      return clone(DEVICES);
+    },
+    async setCaptureDevice(id) {
+      settings.capture_id = id;
+    },
+    async saveSettings(s) {
+      settings = clone(s);
+      return clone(settings);
+    },
+    async latency() {
+      return latency();
+    },
+    async recordStart() {
+      recording = "recording";
+      pushStatus();
+      await wait(10_000);
+      recording = "ready";
+      pushStatus();
+    },
+    async playback() {
+      recording = "playing";
+      pushStatus();
+      await wait(10_000);
+      if (recording === "playing") recording = "ready";
+      pushStatus();
+    },
+    async stopPlayback() {
+      recording = recording === "idle" ? "idle" : "ready";
+      pushStatus();
+    },
+    async discardRecording() {
+      recording = "idle";
+      pushStatus();
+    },
+    async setMonitor(on) {
+      monitor = on;
+      pushStatus();
+    },
+    async exportDiagnostics() {
+      return "C:\\Users\\you\\Desktop\\resona-diagnostics.json";
+    },
+    async openUrl(url) {
+      window.open(url, "_blank", "noopener");
+    },
+    onMeters(cb): Unlisten {
+      meterCbs.add(cb);
+      ensureTimers();
+      return () => meterCbs.delete(cb);
+    },
+    onStatus(cb): Unlisten {
+      statusCbs.add(cb);
+      ensureTimers();
+      return () => statusCbs.delete(cb);
+    },
+    onParams(cb): Unlisten {
+      paramCbs.add(cb);
+      return () => paramCbs.delete(cb);
+    },
+    onUpdate(): Unlisten {
+      return () => {};
+    },
+  };
+}

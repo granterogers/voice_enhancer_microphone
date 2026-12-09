@@ -1,0 +1,188 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const SHOTS = "screenshots";
+
+async function axe(page: Page, label: string) {
+  const r = await new AxeBuilder({
+    page: page as unknown as ConstructorParameters<typeof AxeBuilder>[0]["page"],
+  })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const v = r.violations.map(
+    (x) => `${x.id}: ${x.nodes.map((n) => n.target.join(" ")).join(", ")}`,
+  );
+  expect(v, `axe violations in ${label}`).toEqual([]);
+}
+
+async function ready(page: Page, query = "") {
+  await page.goto(`/${query}`);
+  await expect(
+    page.getByRole("button", { name: "Settings" }).or(page.locator("main.onb")),
+  ).toBeVisible();
+}
+
+test.describe("simple view", () => {
+  for (const state of ["open", "ducked", "muted", "manual_mute", "bypassed"]) {
+    test(`state ${state} is labelled, accessible and captured`, async ({ page }) => {
+      await ready(page, `?state=${state}`);
+      const label = {
+        open: "Live",
+        ducked: "Listening…",
+        muted: "Auto-muted",
+        manual_mute: "Muted",
+        bypassed: "Bypassed",
+      }[state]!;
+      await expect(page.locator(".state .label")).toHaveText(label);
+      await axe(page, state);
+      await page.screenshot({ path: `${SHOTS}/simple-${state}.png` });
+    });
+  }
+
+  test("state, mute and both meters are visible without scrolling", async ({ page }) => {
+    await ready(page, "?state=open");
+    for (const el of [
+      page.locator(".state .label"),
+      page.getByRole("button", { name: /^Mute/ }),
+      page.getByRole("meter", { name: "Your mic level" }),
+      page.getByRole("meter", { name: "Sent to calls level" }),
+    ])
+      await expect(el).toBeInViewport({ ratio: 1 });
+  });
+
+  test("mute button and Ctrl+Alt+M toggle manual mute", async ({ page }) => {
+    await ready(page);
+    const btn = page.getByRole("button", { name: /^Mute/ });
+    await btn.click();
+    await expect(page.getByRole("button", { name: /^Unmute/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.locator(".state .label")).toHaveText("Muted");
+    await page.locator("body").press("Control+Alt+KeyM");
+    await expect(page.getByRole("button", { name: /^Mute/ })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  test("presets are a keyboard radio group; edits offer save-as", async ({ page }) => {
+    await ready(page, "?state=open");
+    const quiet = page.getByRole("radio", { name: "Quiet room" });
+    await expect(quiet).toHaveAttribute("aria-checked", "true");
+    await quiet.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("radio", { name: "Café" })).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("radio", { name: "Café" })).toBeFocused();
+
+    const slider = page.getByRole("slider", { name: "Noise removal" });
+    await slider.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("button", { name: "Save as new…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Save preset" });
+    await expect(dlg).toBeVisible();
+    await axe(page, "save preset");
+    await dlg.getByLabel("Name").fill("Kitchen");
+    await dlg.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("radio", { name: "Kitchen" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+  });
+
+  test("A/B compare toggles bypass", async ({ page }) => {
+    await ready(page);
+    const ab = page.getByRole("button", { name: "Compare with the raw mic" });
+    await ab.click();
+    await expect(ab).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".state .label")).toHaveText("Bypassed");
+  });
+
+  test("VB-CABLE missing shows a banner", async ({ page }) => {
+    await ready(page, "?cable=0&state=muted");
+    await expect(page.getByRole("alert")).toContainText("VB-CABLE isn't installed");
+    await axe(page, "cable banner");
+    await page.screenshot({ path: `${SHOTS}/cable-missing.png` });
+  });
+});
+
+test.describe("advanced", () => {
+  test.use({ viewport: { width: 920, height: 760 } });
+
+  test("panel is accessible and edits apply", async ({ page }) => {
+    await ready(page, "?state=open&advanced=1");
+    const panel = page.getByRole("complementary", { name: "Advanced controls" });
+    await expect(panel).toBeVisible();
+    await axe(page, "advanced");
+    await page.screenshot({ path: `${SHOTS}/advanced.png` });
+    const toggle = panel.getByRole("switch", { name: "High-pass filter" });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await panel.getByLabel("Model").selectOption("rnnoise");
+    await expect(page.getByRole("radio", { name: "Quiet room" })).toContainText("•");
+  });
+});
+
+test.describe("dialogs", () => {
+  test("settings: accessible, SSID rule add/remove, Escape closes", async ({ page }) => {
+    await ready(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    const dlg = page.getByRole("dialog", { name: "Settings" });
+    await expect(dlg).toBeVisible();
+    await axe(page, "settings");
+    await page.screenshot({ path: `${SHOTS}/settings.png` });
+    await dlg.getByLabel("Network name").fill("Corner Café");
+    await dlg.getByLabel("Preset", { exact: true }).selectOption("cafe");
+    await dlg.getByRole("button", { name: "Add" }).click();
+    await expect(dlg.getByText("Corner Café → Café")).toBeVisible();
+    await dlg.getByRole("button", { name: "Remove rule for Corner Café" }).click();
+    await expect(dlg.getByText("Corner Café → Café")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dlg).toBeHidden();
+  });
+
+  test("calibration runs silence then speech", async ({ page }) => {
+    await ready(page);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: /Calibrate/ }).click();
+    const dlg = page.getByRole("dialog", { name: "Calibrate for this room" });
+    await axe(page, "calibrate");
+    await dlg.getByRole("button", { name: "Start" }).click();
+    await expect(dlg.getByText("Stay quiet…")).toBeVisible();
+    await expect(dlg.getByText("Now talk normally")).toBeVisible({ timeout: 6000 });
+    await expect(dlg.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 6000 });
+    await dlg.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Calibrated" })).toBeVisible();
+  });
+
+  test("hear yourself is accessible", async ({ page }) => {
+    await ready(page);
+    await page.getByRole("button", { name: "Hear yourself" }).click();
+    await expect(page.getByRole("dialog", { name: "Hear yourself" })).toBeVisible();
+    await axe(page, "hear yourself");
+    const mon = page.getByRole("switch", { name: "Live monitor" });
+    await mon.click();
+    await expect(mon).toHaveAttribute("aria-checked", "true");
+  });
+});
+
+test("onboarding walks through every step accessibly", async ({ page }) => {
+  await ready(page, "?onboarded=0&cable=0");
+  await axe(page, "onboarding 1");
+  await page.screenshot({ path: `${SHOTS}/onboarding-welcome.png` });
+  await page.getByRole("button", { name: "Get started" }).click();
+  await expect(page.getByRole("heading", { name: "Connect to your call apps" })).toBeFocused();
+  await expect(page.getByText("VB-CABLE isn't installed yet")).toBeVisible();
+  await axe(page, "onboarding 2");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Pick your microphone" })).toBeVisible();
+  await axe(page, "onboarding 3");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await axe(page, "onboarding 4");
+  await page.getByRole("button", { name: "Skip" }).click();
+  await expect(page.getByText("CABLE Output (VB-Audio Virtual Cable)")).toBeVisible();
+  await axe(page, "onboarding 5");
+  await page.screenshot({ path: `${SHOTS}/onboarding-call-app.png` });
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
+});

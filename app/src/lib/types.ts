@@ -1,0 +1,187 @@
+// Mirrors of the Rust types the host sends over the Tauri bridge (serde field names).
+
+export type DenoiserKind = "dfn3_ll" | "dfn3" | "rnnoise" | "off";
+export type GateState = "open" | "hold" | "ducked" | "muted" | "manual_mute" | "bypassed";
+export type CalibrationPhase = "idle" | "silence" | "speech" | "done";
+
+export interface GateParams {
+  enabled: boolean;
+  open_margin_db: number;
+  vad_open: number;
+  vad_stay: number;
+  lookahead_ms: number;
+  attack_ms: number;
+  hold_ms: number;
+  release_ms: number;
+  range_db: number;
+  mute_after_ms: number;
+  comfort_noise: boolean;
+  talker_rel_db: number;
+}
+
+export interface EqParams {
+  mud_enabled: boolean;
+  mud_db: number;
+  mud_hz: number;
+  mud_q: number;
+  boxy_enabled: boolean;
+  boxy_db: number;
+  boxy_hz: number;
+  boxy_q: number;
+  warmth_enabled: boolean;
+  warmth_db: number;
+  warmth_hz: number;
+  presence_enabled: boolean;
+  presence_db: number;
+  presence_hz: number;
+  presence_q: number;
+  air_enabled: boolean;
+  air_db: number;
+  air_hz: number;
+}
+
+export interface CompParams {
+  enabled: boolean;
+  threshold_db: number;
+  ratio: number;
+  attack_ms: number;
+  release_ms: number;
+  knee_db: number;
+}
+
+export interface EngineParams {
+  input_trim_db: number;
+  hp_enabled: boolean;
+  hp_hz: number;
+  denoiser: DenoiserKind;
+  denoise_enabled: boolean;
+  atten_limit_db: number;
+  gate: GateParams;
+  eq: EqParams;
+  deesser_enabled: boolean;
+  deesser_max_db: number;
+  comp: CompParams;
+  sat_enabled: boolean;
+  sat_wet: number;
+  exciter_db: number;
+  leveler_enabled: boolean;
+  leveler_target_db: number;
+  leveler_range_db: number;
+  limiter_enabled: boolean;
+  limiter_ceiling_db: number;
+  bypass_all: boolean;
+}
+
+/** The four Simple-view controls, each 0..1. */
+export interface SimpleControls {
+  noise_removal: number;
+  sensitivity: number;
+  richness: number;
+  loudness: number;
+}
+
+export interface Preset {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  params: EngineParams;
+}
+
+/** ~30 Hz UI meter frame (already in dB; peaks held over the frame). */
+export interface UiMeters {
+  in_peak_db: number;
+  in_rms_db: number;
+  out_peak_db: number;
+  out_rms_db: number;
+  gate: GateState;
+  gate_gain: number;
+  vad: number;
+  comp_gr_db: number;
+  limiter_gr_db: number;
+  deesser_gr_db: number;
+  leveler_db: number;
+  noise_floor_db: number;
+}
+
+export interface LatencyReport {
+  denoiser_ms: number;
+  pipeline_ms: number;
+  gate_lookahead_ms: number;
+  limiter_ms: number;
+  engine_total_ms: number;
+}
+
+export interface Endpoint {
+  id: string;
+  name: string;
+  is_default: boolean;
+  is_headphones: boolean;
+}
+
+export interface LiveSession {
+  pid: number;
+  app: string;
+  active: boolean;
+}
+
+/** ~1 Hz host status. */
+export interface HostStatus {
+  running: boolean;
+  backend: string;
+  error: string | null;
+  vb_cable_missing: boolean;
+  capture_name: string;
+  render_name: string;
+  idle: boolean;
+  live_in: LiveSession[];
+  cpu_load: number;
+  latency_ms: number;
+  io_latency_ms: number;
+  late_blocks: number;
+  blocks: number;
+  manual_mute: boolean;
+  calibration: CalibrationPhase;
+  calib_floor_db: number | null;
+  calib_suggested_trim_db: number | null;
+  calib_talker_db: number | null;
+  ml_decision: string;
+  denoiser: DenoiserKind;
+  rebuilding: boolean;
+  ssid: string | null;
+  recording: RecordingState;
+  monitor: boolean;
+}
+
+export type RecordingState = "idle" | "recording" | "ready" | "playing";
+
+export interface SsidRule {
+  ssid: string;
+  preset_id: string;
+}
+
+export interface Settings {
+  onboarded: boolean;
+  advanced: boolean;
+  capture_id: string | null;
+  active_preset: string;
+  hotkey_mute: string;
+  hotkey_bypass: string;
+  autostart: boolean;
+  start_minimized: boolean;
+  close_to_tray: boolean;
+  ssid_rules: SsidRule[];
+  check_updates: boolean;
+  suggest_speaker_mode: boolean;
+}
+
+/** Everything the UI needs at start-up. */
+export interface Snapshot {
+  version: string;
+  params: EngineParams;
+  presets: Preset[];
+  settings: Settings;
+  devices: Endpoint[];
+  status: HostStatus;
+  latency: LatencyReport;
+}

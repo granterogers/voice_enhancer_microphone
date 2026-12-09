@@ -1,0 +1,88 @@
+<script lang="ts">
+  import { app } from "../lib/app.svelte";
+  import Icon from "./Icon.svelte";
+
+  const cableUrl = "https://vb-audio.com/Cable/";
+  const releasesUrl = "https://github.com/granterogers/voice_enhancer_microphone/releases/latest";
+  const mic = $derived(app.devices.find((d) => d.id === app.settings.capture_id));
+  // Without a headset the call app hears our output through the speakers; Speaker mode keeps its
+  // echo canceller effective. Suggested only during a call, and only until dismissed.
+  const speakerTip = $derived(
+    app.settings.suggest_speaker_mode &&
+      app.settings.active_preset !== "speaker" &&
+      (app.status?.live_in.length ?? 0) > 0 &&
+      !!mic &&
+      !mic.is_headphones,
+  );
+</script>
+
+{#if app.status?.vb_cable_missing}
+  <div class="banner" role="alert">
+    <Icon name="alert" />
+    <div>
+      <strong>VB-CABLE isn't installed.</strong>
+      Resona needs this free virtual cable to reach Teams, Zoom and Meet.
+      <button class="link" onclick={() => app.bridge?.openUrl(cableUrl)}>Get VB-CABLE</button>
+    </div>
+  </div>
+{:else if app.status?.error}
+  <div class="banner" role="alert">
+    <Icon name="alert" />
+    <div>{app.status.error}</div>
+  </div>
+{:else if app.update}
+  <div class="banner info" role="status">
+    <Icon name="download" />
+    <div>
+      Resona {app.update} is available.
+      <button class="link" onclick={() => app.bridge?.openUrl(releasesUrl)}>Get it</button>
+    </div>
+  </div>
+{:else if speakerTip}
+  <div class="banner info" role="status">
+    <Icon name="headphones" />
+    <div>
+      Not wearing a headset? <strong>Speaker mode</strong> keeps your call app's echo cancelling
+      working.
+      <button class="link" onclick={() => app.applyPreset("speaker")}>Use Speaker mode</button>
+      ·
+      <button class="link" onclick={() => app.saveSettings({ suggest_speaker_mode: false })}
+        >Don't suggest again</button
+      >
+    </div>
+  </div>
+{/if}
+
+<style>
+  .banner {
+    display: flex;
+    gap: 10px;
+    margin: 0 16px 8px;
+    padding: 10px 12px;
+    border-radius: var(--radius-ctl);
+    background: rgba(255, 181, 71, 0.1);
+    border: 1px solid rgba(255, 181, 71, 0.35);
+    color: var(--warn);
+    font-size: 12px;
+  }
+  .banner div {
+    color: var(--text);
+  }
+  .banner.info {
+    background: rgba(91, 140, 255, 0.08);
+    border-color: rgba(91, 140, 255, 0.3);
+    color: var(--live-2);
+  }
+  .info .link {
+    color: var(--focus);
+  }
+  .link {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--warn);
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+</style>
