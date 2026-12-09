@@ -61,3 +61,74 @@ pub fn measure_latency(mut params: EngineParams) -> anyhow::Result<(usize, usize
     }
     Ok((best.0, reported))
 }
+
+/// An engine plus its controller for offline runs that need calibration or status.
+pub struct OfflineSession {
+    pub engine: Engine,
+    pub controller: crate::engine::Controller,
+}
+
+impl OfflineSession {
+    pub fn new(params: EngineParams, with_vad: bool) -> anyhow::Result<Self> {
+        let (engine, controller) = create(params, MlMode::Sync, with_vad)?;
+        Ok(Self { engine, controller })
+    }
+
+    /// Run the product's Calibrate flow, silence step only (3 s of `noise`), discarding the output.
+    pub fn calibrate(&mut self, noise: &[f32]) {
+        self.run_calibration(noise, None);
+    }
+
+    /// Run both Calibrate steps: 3 s of `noise` (the user is silent), then 3 s of `speech` (the
+    /// user says a sentence in the same room). Returns the suggested input trim (dB).
+    pub fn calibrate_with_speech(&mut self, noise: &[f32], speech: &[f32]) -> f32 {
+        self.run_calibration(noise, Some(speech));
+        self.controller.status().calib_suggested_trim_db
+    }
+
+    fn run_calibration(&mut self, noise: &[f32], speech: Option<&[f32]>) {
+        use crate::engine::CalibrationPhase;
+        self.controller.start_calibration(speech.is_none());
+        let mut out = [0.0f32; HOP];
+        let mut i = 0;
+        loop {
+            let phase = self.controller.status().calibration;
+            if phase == CalibrationPhase::Done || i > 2000 {
+                break;
+            }
+            let src = match (phase, speech) {
+                (CalibrationPhase::Speech, Some(s)) => s,
+                _ => noise,
+            };
+            let mut blk = [0.0f32; HOP];
+            for (k, v) in blk.iter_mut().enumerate() {
+                *v = src
+                    .get((i * HOP + k) % src.len().max(1))
+                    .copied()
+                    .unwrap_or(0.0);
+            }
+            self.engine.process_block(&blk, &mut out);
+            i += 1;
+        }
+    }
+
+    /// Process `input`; returns latency-aligned output and the gate state per block.
+    pub fn process(&mut self, input: &[f32]) -> (Vec<f32>, Vec<resona_dsp::gate::GateState>) {
+        let lat = self.engine.latency();
+        let total = input.len() + lat;
+        let blocks = total.div_ceil(HOP);
+        let mut out = Vec::with_capacity(blocks * HOP);
+        let mut states = Vec::with_capacity(blocks);
+        let mut inb = [0.0f32; HOP];
+        let mut outb = [0.0f32; HOP];
+        for b in 0..blocks {
+            for (i, v) in inb.iter_mut().enumerate() {
+                *v = *input.get(b * HOP + i).unwrap_or(&0.0);
+            }
+            self.engine.process_block(&inb, &mut outb);
+            out.extend_from_slice(&outb);
+            states.push(self.engine.gate_state());
+        }
+        (out[lat..lat + input.len()].to_vec(), states)
+    }
+}

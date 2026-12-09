@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * *" # nightly: 2 h soak + longer fuzzing
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  lint:
+    name: Lint (fmt, clippy, cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: rustfmt
+        run: cargo fmt --check -p resona-dsp -p resona-ai -p resona-engine -p resona-wasapi -p resona-cli
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses bans sources advisories
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: models/dl
+          key: models-dfn3-v0.5.6
+      - name: Fetch models
+        shell: bash
+        run: ./models/fetch.sh
+      - name: Unit, property, integration and soak tests
+        env:
+          RESONA_SOAK_SECONDS: ${{ github.event_name == 'schedule' && '7200' || '120' }}
+        run: cargo test --workspace --release
+      - name: Build CLI with embedded models
+        run: cargo build --release -p resona-cli --features embed-models
+      - name: Self-test
+        run: cargo run --release -p resona-cli --features embed-models -- self-test
+
+  eval:
+    name: Eval (quality, latency, timing)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: models/dl
+          key: models-dfn3-v0.5.6
+      - name: Fetch models
+        run: ./models/fetch.sh
+      - name: Install espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - name: Build
+        run: cargo build --release -p resona-cli
+      - name: Generate fixtures (TTS + synthetic scenes)
+        run: |
+          ./test-fixtures/generate.sh
+          ./target/release/resona-cli gen-fixtures --tts test-fixtures/generated/tts
+      - name: Eval
+        run: |
+          mkdir -p out
+          ./target/release/resona-cli eval --baseline test-fixtures/eval-baseline.json \
+            --json out/eval.json --md out/eval.md --timing-secs 30 --strict
+      - name: Benchmark (RTF)
+        if: always()
+        run: ./target/release/resona-cli bench --seconds 20 --json out/bench.json --md out/bench.md
+      - name: Job summary
+        if: always()
+        run: cat out/eval.md out/bench.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: out/
+
+  bench-compile:
+    name: Criterion benches compile
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo bench --workspace --no-run
+
+  fuzz:
+    name: Fuzz (cargo-fuzz)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+      - name: Fuzz targets
+        env:
+          SECS: ${{ github.event_name == 'schedule' && '1800' || '60' }}
+        run: |
+          cd fuzz
+          for t in $(cargo fuzz list); do
+            cargo fuzz run "$t" -- -max_total_time="$SECS" -rss_limit_mb=2048
+          done

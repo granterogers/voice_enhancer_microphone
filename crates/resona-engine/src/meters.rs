@@ -18,6 +18,8 @@ pub struct MeterFrame {
     pub vad: f32,
     pub noise_floor_db: f32,
     pub leveler_db: f32,
+    /// RMS after the denoiser (what the gate's detector sees).
+    pub denoised_rms: f32,
 }
 
 impl MeterFrame {

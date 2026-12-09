@@ -1,0 +1,37 @@
+[package]
+name = "resona-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+resona-engine = { path = "../crates/resona-engine" }
+resona-dsp = { path = "../crates/resona-dsp" }
+
+[[bin]]
+name = "preset_json"
+path = "fuzz_targets/preset_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "engine_block"
+path = "fuzz_targets/engine_block.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1
+
+# tract trips debug assertions in graph compaction (see docs/DECISIONS.md).
+[profile.release.package."*"]
+debug-assertions = false
+
+[workspace]

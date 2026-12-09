@@ -97,7 +97,7 @@ pub fn simulate(
     hooks: &mut SimHooks<'_>,
     stop: &AtomicBool,
 ) -> RunStats {
-    let mut dev_change = |on: bool, h: &mut SimHooks<'_>| {
+    let dev_change = |on: bool, h: &mut SimHooks<'_>| {
         if let Some(f) = h.on_device_change.as_mut() {
             f(on)
         }

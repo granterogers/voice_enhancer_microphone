@@ -58,6 +58,7 @@ pub struct Shared {
     calib_phase: AtomicU8,
     calib_floor_db: AtomicF32,
     calib_trim_db: AtomicF32,
+    calib_talker_db: AtomicF32,
     calib_skip_speech: AtomicBool,
     gate_state: AtomicU8,
     vad: AtomicF32,
@@ -96,6 +97,8 @@ pub struct EngineStatus {
     pub calibration: CalibrationPhase,
     pub calib_floor_db: f32,
     pub calib_suggested_trim_db: f32,
+    /// Talker level measured by the speech step (NaN if not enough speech was heard).
+    pub calib_talker_db: f32,
     pub ml_decision: String,
     pub denoiser: DenoiserKind,
 }
@@ -117,7 +120,6 @@ pub struct Engine {
     meters: rtrb::Producer<MeterFrame>,
     ml_stats: Arc<MlStats>,
     calib_n: u32,
-    calib_acc: f64,
     calib_speech_acc: f64,
     calib_speech_n: u32,
     was_idle: bool,
@@ -158,6 +160,7 @@ pub fn create(
         calib_phase: AtomicU8::new(CalibrationPhase::Idle as u8),
         calib_floor_db: AtomicF32::new(f32::NAN),
         calib_trim_db: AtomicF32::new(0.0),
+        calib_talker_db: AtomicF32::new(f32::NAN),
         calib_skip_speech: AtomicBool::new(false),
         gate_state: AtomicU8::new(GateState::Muted as u8),
         vad: AtomicF32::new(0.0),
@@ -198,7 +201,6 @@ pub fn create(
         meters: m_tx,
         ml_stats,
         calib_n: 0,
-        calib_acc: 0.0,
         calib_speech_acc: 0.0,
         calib_speech_n: 0,
         was_idle: false,
@@ -220,6 +222,9 @@ pub fn create(
 
 impl Engine {
     fn apply_params(&mut self, p: EngineParams) {
+        // Learnt levels follow the input trim, so changing it doesn't mis-arm the gate.
+        let dt = p.input_trim_db - self.p.input_trim_db;
+        self.chain.gate.shift_levels(dt);
         self.p = p;
         self.chain.apply(&p);
         self.ml
@@ -254,6 +259,10 @@ impl Engine {
 
     pub fn gate_state(&self) -> GateState {
         self.chain.gate.state()
+    }
+    /// The gate's learnt near-end talker level (dBFS, voice band), once known.
+    pub fn talker_db(&self) -> Option<f32> {
+        self.chain.gate.talker_db()
     }
     pub fn gate_openings(&self) -> u64 {
         self.chain.gate.openings
@@ -336,8 +345,10 @@ impl Engine {
         self.raw.process(output, &mut self.raw_buf);
 
         let in_level = self.chain.process_pre(output);
+        self.chain.gate.push_raw(output);
         let vad = self.ml.process(output);
-        self.calibration_step(output, in_level.rms);
+        let denoised_rms = resona_dsp::util::rms(output);
+        self.calibration_step(in_level.rms);
         self.chain.process_post(output, vad);
 
         if !self.bypass.fully_bypassed() {
@@ -353,6 +364,10 @@ impl Engine {
             }
         }
         sanitize(output);
+        // Last line of defence for the device (the limiter already holds -1 dBTP; A/B raw may not).
+        for x in output.iter_mut() {
+            *x = x.clamp(-1.0, 1.0);
+        }
 
         // Publish.
         let out_level = resona_dsp::meter::Level::measure(output);
@@ -374,6 +389,7 @@ impl Engine {
             vad,
             noise_floor_db: self.chain.gate.floor.floor_db(),
             leveler_db: self.chain.leveler.gain_db(),
+            denoised_rms,
         };
         let _ = self.meters.push(frame);
         self.shared
@@ -395,10 +411,9 @@ impl Engine {
         }
     }
 
-    fn calibration_step(&mut self, denoised: &[f32], in_rms: f32) {
+    fn calibration_step(&mut self, in_rms: f32) {
         if self.shared.calib_request.swap(false, Ordering::AcqRel) {
             self.calib_n = 0;
-            self.calib_acc = 0.0;
             self.calib_speech_acc = 0.0;
             self.calib_speech_n = 0;
             self.shared
@@ -407,16 +422,12 @@ impl Engine {
         }
         match self.shared.calib_phase.load(Ordering::Acquire) {
             1 => {
-                let p: f64 = denoised
-                    .iter()
-                    .map(|x| (*x as f64) * (*x as f64))
-                    .sum::<f64>()
-                    / HOP as f64;
-                self.calib_acc += p;
+                if self.calib_n == 0 {
+                    self.chain.gate.begin_calibration();
+                }
                 self.calib_n += 1;
                 if self.calib_n >= CALIB_BLOCKS {
-                    let floor = pow_to_db((self.calib_acc / self.calib_n as f64) as f32);
-                    self.chain.gate.floor.calibrate(floor);
+                    self.chain.gate.finish_calibration();
                     self.shared
                         .calib_floor_db
                         .set(self.chain.gate.floor.floor_db());
@@ -430,6 +441,9 @@ impl Engine {
                 }
             }
             2 => {
+                if self.calib_n == 0 {
+                    self.chain.gate.begin_calibration();
+                }
                 // Average input level of the louder (speech) blocks → suggested trim toward -20 dBFS.
                 let db = resona_dsp::lin_to_db(in_rms);
                 if db > self.shared.calib_floor_db.get() + 10.0 {
@@ -446,6 +460,8 @@ impl Engine {
                         0.0
                     };
                     self.shared.calib_trim_db.set(trim);
+                    let talker = self.chain.gate.finish_talker_calibration();
+                    self.shared.calib_talker_db.set(talker.unwrap_or(f32::NAN));
                     self.shared
                         .calib_phase
                         .store(CalibrationPhase::Done as u8, Ordering::Release);
@@ -589,6 +605,7 @@ impl Controller {
             },
             calib_floor_db: sh.calib_floor_db.get(),
             calib_suggested_trim_db: sh.calib_trim_db.get(),
+            calib_talker_db: sh.calib_talker_db.get(),
             ml_decision: info.0.clone(),
             denoiser: info.2,
         }
