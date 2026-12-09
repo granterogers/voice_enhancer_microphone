@@ -55,6 +55,8 @@ debug = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+debug-assertions = false
+overflow-checks = false
 
 [profile.test]
 opt-level = 2
