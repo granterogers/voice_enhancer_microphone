@@ -1389,6 +1389,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "resona-host"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "resona-ai",
+ "resona-dsp",
+ "resona-engine",
+ "resona-wasapi",
+ "rtrb",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "resona-wasapi"
 version = "0.1.0"
 dependencies = [

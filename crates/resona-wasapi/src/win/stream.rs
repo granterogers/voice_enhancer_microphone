@@ -124,6 +124,31 @@ impl Stream {
         }
     }
 
+    /// Open with a fixed float format, letting the Windows audio engine convert rate and channel
+    /// count (used by the monitor/playback player, where quality-critical latency doesn't apply).
+    pub fn open_converted(
+        dev: &IMMDevice,
+        flow: Flow,
+        rate: u32,
+        channels: u16,
+    ) -> anyhow::Result<Self> {
+        let f = float_format(rate, channels);
+        let fmt = DeviceFormat {
+            rate,
+            channels,
+            kind: SampleKind::F32,
+        };
+        unsafe {
+            Self::init(
+                dev,
+                flow,
+                &f as *const _ as *const WAVEFORMATEX,
+                fmt,
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            )
+        }
+    }
+
     unsafe fn init(
         dev: &IMMDevice,
         flow: Flow,

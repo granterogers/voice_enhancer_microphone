@@ -48,12 +48,15 @@ impl Denoiser for RnnoiseDenoiser {
         }
         self.last_vad = self.st.process_frame(&mut self.tmp_out, &self.tmp_in);
         // RNNoise output lags input by exactly one hop; mix back the matching dry hop.
-        for i in 0..HOP {
-            let wet = self.tmp_out[i] / 32_767.0;
-            let dry = self.dry[i];
-            self.dry[i] = hop[i];
+        for ((h, d), w) in hop
+            .iter_mut()
+            .zip(self.dry.iter_mut())
+            .zip(self.tmp_out.iter())
+        {
+            let wet = w / 32_767.0;
+            let dry = std::mem::replace(d, *h);
             let y = wet * (1.0 - self.lim) + dry * self.lim;
-            hop[i] = if y.is_finite() { y } else { 0.0 };
+            *h = if y.is_finite() { y } else { 0.0 };
         }
     }
     fn latency(&self) -> usize {

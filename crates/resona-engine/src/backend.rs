@@ -77,11 +77,14 @@ pub type Source<'a> = dyn FnMut(&mut [f32], StreamFormat, f64) + 'a;
 /// Receives interleaved render frames.
 pub type Sink<'a> = dyn FnMut(&[f32], StreamFormat) + 'a;
 
+/// Hook called after every capture callback with the adapter and the simulated time.
+pub type CaptureHook<'a> = Box<dyn FnMut(&mut StreamAdapter, f64) + 'a>;
+
 /// Optional callbacks for [`simulate`].
 #[derive(Default)]
 pub struct SimHooks<'a> {
     /// Called after every capture callback with the adapter and the simulated time.
-    pub on_capture: Option<Box<dyn FnMut(&mut StreamAdapter, f64) + 'a>>,
+    pub on_capture: Option<CaptureHook<'a>>,
     /// Called with `true` before and `false` after a simulated device rebuild (which a real
     /// backend performs off the audio thread).
     pub on_device_change: Option<Box<dyn FnMut(bool) + 'a>>,
@@ -109,6 +112,7 @@ pub fn simulate(
         rng ^= rng << 17;
         (rng >> 11) as f64 / (1u64 << 53) as f64
     };
+    proc.prepare_thread();
     let mut ad = StreamAdapter::new(cfg.capture, cfg.render, cfg.target_fill_ms);
     let mut cap_fmt = cfg.capture;
     let cap_frames =

@@ -37,6 +37,7 @@ impl Smoothed {
         (self.current - self.target).abs() <= 1e-5 * (1.0 + self.target.abs())
     }
     #[inline]
+    #[allow(clippy::should_implement_trait)] // per-sample tick, not an iterator
     pub fn next(&mut self) -> f32 {
         self.current = self.target + self.coef * (self.current - self.target);
         if self.is_settled() {

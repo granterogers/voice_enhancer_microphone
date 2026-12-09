@@ -308,6 +308,9 @@ pub fn builtin_presets() -> Vec<Preset> {
                 // Background voices are the noise here: ignore anything well below the user.
                 p.gate.talker_rel_db = 16.0;
                 p.eq.boxy_enabled = true;
+                // Removing babble also removes 3–5 dB of the user's speech energy; give the
+                // leveler room to restore it (eval: café loudness −20.6 → −19.1 LUFS).
+                p.leveler_range_db = 12.0;
             },
         ),
         preset(

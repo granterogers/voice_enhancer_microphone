@@ -6,15 +6,17 @@ members = [
   "crates/resona-engine",
   "crates/resona-wasapi",
   "crates/resona-cli",
+  "crates/resona-host",
   "third_party/deep_filter",
 ]
-exclude = ["fuzz"]
+exclude = ["fuzz", "app/src-tauri"]
 default-members = [
   "crates/resona-dsp",
   "crates/resona-ai",
   "crates/resona-engine",
   "crates/resona-wasapi",
   "crates/resona-cli",
+  "crates/resona-host",
 ]
 
 [workspace.package]
@@ -30,9 +32,9 @@ resona-dsp = { path = "crates/resona-dsp" }
 resona-ai = { path = "crates/resona-ai" }
 resona-engine = { path = "crates/resona-engine" }
 resona-wasapi = { path = "crates/resona-wasapi" }
+resona-host = { path = "crates/resona-host" }
 deep_filter = { path = "third_party/deep_filter", default-features = false, features = ["tract"] }
 anyhow = "1"
-thiserror = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -46,7 +48,6 @@ proptest = "1"
 ebur128 = "0.1"
 criterion = { version = "0.5", default-features = false }
 rand = "0.8"
-rand_xoshiro = "0.6"
 clap = { version = "4", features = ["derive"] }
 
 [profile.release]

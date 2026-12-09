@@ -219,7 +219,7 @@ impl Highpass3 {
             if !self.freq.is_settled() {
                 let f = self.freq.next();
                 self.counter += 1;
-                if self.counter % 16 == 0 {
+                if self.counter.is_multiple_of(16) {
                     self.update(f);
                 }
             }
@@ -315,7 +315,7 @@ impl EqBand {
                 self.q.next();
                 self.gain.next();
                 self.counter += 1;
-                if self.counter % 8 == 0 || self.settled() {
+                if self.counter.is_multiple_of(8) || self.settled() {
                     self.recompute();
                 }
             }

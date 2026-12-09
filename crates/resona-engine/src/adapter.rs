@@ -14,11 +14,17 @@ use serde::Serialize;
 /// Something that turns one 480-sample 48 kHz block into another.
 pub trait BlockProcessor {
     fn process_block(&mut self, input: &[f32], output: &mut [f32]);
+    /// Called once on a thread that is about to become the audio thread, before its real-time
+    /// loop: do any one-off per-thread set-up that would otherwise allocate on first use.
+    fn prepare_thread(&mut self) {}
 }
 
 impl BlockProcessor for crate::engine::Engine {
     fn process_block(&mut self, input: &[f32], output: &mut [f32]) {
         crate::engine::Engine::process_block(self, input, output)
+    }
+    fn prepare_thread(&mut self) {
+        crate::engine::Engine::prepare_thread(self)
     }
 }
 
@@ -114,6 +120,8 @@ impl Ring {
     }
 }
 const RING_MS: f32 = 200.0;
+/// Samples the Hermite drift resampler holds back (interpolation history), rounded up.
+const HERMITE_HISTORY: usize = 4;
 
 pub struct StreamAdapter {
     cap: StreamFormat,
@@ -279,9 +287,12 @@ impl StreamAdapter {
 
     fn deliver_block(&mut self) {
         if !self.primed {
-            // Pre-fill the output ring with the target amount of silence.
+            // Pre-fill the output ring with the target amount of silence, plus the few samples
+            // the Hermite drift resampler keeps back as interpolation history; without them the
+            // fill sits 3 samples under target until the drift controller catches up, and one
+            // jittered pair of render callbacks between two captures underruns at start-up.
             self.ring.clear();
-            self.ring.push_zeros(self.target_fill);
+            self.ring.push_zeros(self.target_fill + HERMITE_HISTORY);
             self.primed = true;
             self.fade.set(1.0);
         }

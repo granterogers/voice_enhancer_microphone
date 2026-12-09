@@ -130,3 +130,23 @@ pub(crate) fn default_capture_device() -> anyhow::Result<IMMDevice> {
     }
     anyhow::bail!("no microphone found")
 }
+
+/// Default playback device for monitoring ("Hear yourself"). Never VB-CABLE: that would send the
+/// monitor into the call.
+pub(crate) fn default_monitor_device() -> anyhow::Result<IMMDevice> {
+    let e = enumerator()?;
+    for role in [eConsole, eCommunications] {
+        if let Ok(d) = unsafe { e.GetDefaultAudioEndpoint(eRender, role) } {
+            let name = friendly_name(&d).unwrap_or_default();
+            if !is_vb_cable_render(&name) {
+                return Ok(d);
+            }
+        }
+    }
+    for ep in render_endpoints()? {
+        if !is_vb_cable_render(&ep.name) {
+            return device_by_id(&ep.id);
+        }
+    }
+    anyhow::bail!("no playback device other than VB-CABLE")
+}
