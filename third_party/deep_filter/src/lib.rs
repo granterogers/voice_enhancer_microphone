@@ -16,30 +16,11 @@ pub const UNIT_NORM_INIT: [f32; 2] = [0.001, 0.0001];
 
 #[cfg(any(feature = "transforms", feature = "dataset"))]
 pub mod transforms;
-#[cfg(feature = "dataset")]
-#[path = ""]
-mod reexport_dataset_modules {
-    pub mod augmentations;
-    pub mod dataloader;
-    pub mod dataset;
-    pub mod hdf5_key_cache;
-    pub mod util;
-    pub mod wav_utils;
-}
-#[cfg(feature = "dataset")]
-pub use reexport_dataset_modules::*;
-#[cfg(feature = "capi")]
-mod capi;
 #[cfg(feature = "logging")]
 pub mod logging;
 #[cfg(feature = "tract")]
 pub mod tract;
 
-#[cfg(feature = "wasm")]
-mod wasm;
-
-#[cfg(all(feature = "wav-utils", not(feature = "dataset")))]
-pub mod wav_utils;
 
 pub(crate) fn freq2erb(freq_hz: f32) -> f32 {
     9.265 * (freq_hz / (24.7 * 9.265)).ln_1p()
