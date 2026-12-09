@@ -50,12 +50,14 @@ Meters use a three-stop gradient `--live → #B6F09C → --warn` with the top 3 
 * Main window 440 × 760 (Simple); Advanced opens a 480 px side panel (window 920 × 760).
 * 8 px grid; card radius 16; control radius 10; pill radius 999.
 * Simple view, top to bottom: header (wordmark · "Live in Teams" pill · settings), the orb with
-  the state label, the mute button, preset chips, three plain-language sliders (Noise removal,
-  Background voices, Voice polish), input/output meters, footer (mic → CABLE, latency, CPU).
+  the state label and hint, the mute button with A/B and "Hear yourself" beside it, input and
+  output meters side by side, preset chips, four plain-language sliders (Noise removal, Mic
+  sensitivity, Voice polish, Loudness), footer (mic → CABLE, latency, CPU). Orb, state, mute and
+  meters stay above the fold at 440 × 760; presets and sliders scroll.
 
 ## The orb
 
-A 220 px canvas circle with a soft radial gradient and an outer glow.
+A 184 px canvas circle with a soft radial gradient and an outer glow.
 
 | Gate state | Colour | Motion |
 |---|---|---|
@@ -77,3 +79,10 @@ Lucide-style 1.75 px strokes, 20 px default, drawn inline as SVG (no icon font, 
 
 Plain language, sentence case, no jargon in Simple view ("Noise removal", not "Attenuation
 limit"). Advanced view uses the precise names with units.
+
+## Website
+
+`/site` uses the same tokens, Inter and the orb gradient, at a reading scale (17 px body, fluid
+headings). The hero's waveform is a slow, speech-shaped animation drawn in the live gradient (a
+still frame under `prefers-reduced-motion`). The before/after player shows both waveforms, the one
+you hear in `--live`, the other grey; the A/B switch is the same pill radiogroup as the app's.

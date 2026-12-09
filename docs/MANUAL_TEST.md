@@ -1,0 +1,82 @@
+# Manual test plan
+
+What CI can't check: real microphones, VB-CABLE, call apps and human ears. Run before each release
+on at least one desktop and one laptop. Record results (✅ / ❌ + notes) in the release notes.
+
+**Setup:** Windows 11, VB-CABLE installed, a headset and the laptop's built-in mic, Teams or Zoom.
+Install from the NSIS installer of the release candidate.
+
+## 1. Install and first run
+
+| # | Step | Expected |
+|---|---|---|
+| 1.1 | Run the installer (per-user) | No admin prompt; Start-menu entry "Resona" |
+| 1.2 | First launch | Onboarding opens; orb animates; no console window |
+| 1.3 | Uninstall VB-CABLE, relaunch, go to step 2 of onboarding | "VB-CABLE isn't installed yet" + Download link opens vb-audio.com |
+| 1.4 | Reinstall VB-CABLE, relaunch | Step 2 shows "VB-CABLE found" |
+| 1.5 | Pick the headset mic, talk | "Your mic" meter moves |
+| 1.6 | Calibrate | "Stay quiet…" 3 s, "Now talk normally" 3 s, then room noise / your voice / suggested trim; Apply shows a toast |
+| 1.7 | Finish | Main window; tray icon present |
+
+## 2. In a call
+
+Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call"), microphone =
+**CABLE Output (VB-Audio Virtual Cable)**.
+
+| # | Step | Expected |
+|---|---|---|
+| 2.1 | Header pill | "Live in Microsoft Teams" (or Zoom) within ~2 s |
+| 2.2 | Talk with a fan / keyboard / music in the room | Background inaudible in the recording; voice natural; no clipped first words |
+| 2.3 | Stop talking for 3 s | Orb: Live → Listening… (indigo) → Auto-muted (grey) |
+| 2.4 | Ctrl+Alt+M with the window in the background | Muted (red ring); the call hears silence within 10 ms, no click; press again to unmute |
+| 2.5 | Tray menu → Mute microphone | Same as 2.4; checkmark follows |
+| 2.6 | Ctrl+Alt+B (compare) | Raw mic audible in the call; orb outline; press again to return |
+| 2.7 | Switch presets during speech | No clicks or dropouts; Studio shows "+20 ms" in the latency readout |
+| 2.8 | Footer latency | 35–55 ms total (engine 31.8 + device buffers) |
+| 2.9 | Leave the call, wait 60 s | Label "Standing by"; CPU drops (Task Manager) |
+
+## 3. Devices
+
+| # | Step | Expected |
+|---|---|---|
+| 3.1 | Unplug the USB/headset mic mid-call | The call keeps receiving silence (no "mic disconnected" from Teams); Resona falls back to the default communications mic within ~1 s |
+| 3.2 | Plug it back | Resona returns to the remembered mic (by endpoint ID), 30 ms crossfade, no click |
+| 3.3 | Change the Windows default mic | Followed only when "Windows default" is selected in Settings |
+| 3.4 | Bluetooth headset (HFP, 16 kHz) | Works; Bluetooth preset sounds clear |
+| 3.5 | Sleep / resume the PC | Audio resumes without restarting Resona |
+| 3.6 | Disable VB-CABLE in Sound settings | Banner "VB-CABLE isn't installed"; re-enabling restores output |
+
+## 4. Hear yourself and monitor
+
+| # | Step | Expected |
+|---|---|---|
+| 4.1 | Hear yourself → Record 10 s, then Play "After" / "Before" | Plays through speakers/headphones (never into the call); Before = raw, After = processed |
+| 4.2 | Close the panel, reopen | Recording gone (privacy) |
+| 4.3 | Live monitor with headphones | Hear yourself ~40–60 ms delayed; nothing extra in the call |
+
+## 5. Settings
+
+| # | Step | Expected |
+|---|---|---|
+| 5.1 | Change the mute hotkey to Ctrl+Shift+F9 | Works immediately; old hotkey no longer does anything |
+| 5.2 | Wi-Fi rule: current network → Café; reconnect Wi-Fi | Preset switches to Café within ~5 s |
+| 5.3 | Start with Windows on; reboot | Resona starts in the tray (no window) and processes audio |
+| 5.4 | Close the window (×) | Keeps running in the tray; Quit from the tray exits |
+| 5.5 | Export diagnostics | JSON in Downloads; contains no audio, includes device names and timings |
+| 5.6 | Check for updates on (with network) | No other network traffic (verify with Resource Monitor) |
+
+## 6. Accessibility
+
+| # | Step | Expected |
+|---|---|---|
+| 6.1 | Navigate everything with Tab / arrows / Space / Esc only | All controls reachable; focus ring visible |
+| 6.2 | Narrator | State changes announced ("Live", "Muted"); sliders read their values in words |
+| 6.3 | 200 % display scaling, Windows high contrast | Layout intact; text readable |
+| 6.4 | "Show animations" off in Windows | Orb stops breathing; transitions are fades |
+
+## 7. Performance
+
+| # | Step | Expected |
+|---|---|---|
+| 7.1 | 1 h call on battery (laptop) | No dropouts; CPU readout ≤ 35 % of one core (DFN3-LL); Battery saver well below that |
+| 7.2 | Compile something / play a game during a call | No crackles; "Late inference blocks" stays near 0 % |

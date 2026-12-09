@@ -1,0 +1,134 @@
+# Resona
+
+[![Download for Windows](https://img.shields.io/github/v/release/granterogers/voice_enhancer_microphone?label=Download%20for%20Windows&logo=windows&color=3ddbb8)](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
+[![CI](https://github.com/granterogers/voice_enhancer_microphone/actions/workflows/ci.yml/badge.svg)](https://github.com/granterogers/voice_enhancer_microphone/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/website-resona-5b8cff)](https://granterogers.github.io/voice_enhancer_microphone/)
+
+**Sound clear in every call.** Resona sits between your real microphone and Teams, Zoom or Meet on
+Windows 11. It removes background noise with on-device AI, mutes you automatically when you stop
+talking, and gives your voice a broadcast polish — in about 32 ms, entirely on your PC.
+
+<p align="center">
+  <img src="site/public/screenshots/simple-open.png" width="300" alt="Resona's main window: a glowing teal orb labelled Live, a mute button, level meters and preset chips">
+  &nbsp;
+  <img src="site/public/screenshots/advanced.png" width="560" alt="Resona with the Advanced panel open, showing input, AI noise removal and voice gate controls">
+</p>
+
+## What it does
+
+* **AI noise removal** — [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (low-latency
+  model by default) removes keyboards, fans, traffic and dogs. RNNoise for battery saving.
+* **Auto-mute voice gate** — opens on your voice (Silero VAD + level), holds through pauses,
+  ducks then fully mutes after 2.5 s. 10 ms pre-roll so first syllables aren't clipped. It learns
+  your level so quieter background voices don't open it.
+* **Broadcast voice chain** — high-pass, mud/boxiness cuts, warmth, presence, air, de-esser,
+  compressor, gentle saturation, a −18 dBFS leveler and a true-peak limiter.
+* **Made for calls** — global mute hotkey (Ctrl+Alt+M), A/B compare with the raw mic, "Live in
+  Teams" indicator, presets (Quiet room, Café, Co-working, Speaker mode, Bluetooth, Studio,
+  Battery saver), Wi-Fi-based preset switching, 10-second "Hear yourself" before/after test, live
+  monitor, tray, start with Windows.
+* **Private** — no audio leaves your PC, no account, no telemetry ([privacy](docs/PRIVACY.md)).
+
+## Install
+
+1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
+2. Download the Resona installer from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases)
+   (`Resona_x.y.z_x64-setup.exe`, or the `.msi` for managed deployment).
+3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
+   microphone in your call app.
+
+**SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so the first run
+shows "Windows protected your PC — unknown publisher". Choose **More info → Run anyway**. Each
+release lists SHA-256 checksums in `SHA256SUMS.txt`; check with
+`Get-FileHash .\Resona_0.1.0_x64-setup.exe` in PowerShell.
+
+Listen to a before/after demo on the [website](https://granterogers.github.io/voice_enhancer_microphone/#demo).
+
+## How it works
+
+```mermaid
+flowchart LR
+  mic["Microphone"] --> cap["WASAPI capture<br/>(any rate/format)"]
+  cap --> ad["Stream adapter<br/>resample · drift control"]
+  subgraph audio ["Audio thread (MMCSS Pro Audio, no alloc/locks/IO)"]
+    ad --> pre["Trim · DC · high-pass"]
+    pre --> dfn["DeepFilterNet3-LL"]
+    dfn --> gate["Voice gate<br/>Silero VAD + level"]
+    gate --> chain["EQ · warmth · presence · air<br/>de-esser · compressor · saturation"]
+    chain --> lev["Leveler −18 LUFS · true-peak limiter"]
+  end
+  dfn <-. "lock-free rings" .-> worker["Inference worker thread"]
+  lev --> ren["WASAPI render"] --> cable["VB-CABLE"] --> app["Teams · Zoom · Meet"]
+  ui["Tauri UI (Svelte)"] <-. "ArcSwap params · meter ring" .-> audio
+```
+
+A real-time audio thread (MMCSS "Pro Audio", no allocations, locks, logging or I/O) runs the DSP;
+neural inference runs on a worker thread and hands results back through lock-free rings. See
+[ARCHITECTURE](docs/ARCHITECTURE.md).
+
+| | |
+|---|---|
+| Latency (engine) | 31.8 ms (DFN3-LL), shown live in the app |
+| Audio-thread p99 | 0.2 ms per 10 ms block |
+| CPU | real-time factor 0.25 with DFN3-LL (a quarter of one core on a CI runner); RNNoise for low-power laptops |
+| Noise removal | +12 to +18 dB SI-SDR on office/street noise at 0–10 dB SNR |
+
+Full quality, latency and timing results are in [TESTING](docs/TESTING.md). The latest eval
+report is the job summary and `eval-report` artifact of the most recent
+[CI run on main](https://github.com/granterogers/voice_enhancer_microphone/actions/workflows/ci.yml?query=branch%3Amain),
+and is attached to every [release](https://github.com/granterogers/voice_enhancer_microphone/releases).
+
+Testing at a glance: DSP unit and property tests, engine integration through a virtual audio
+backend with clock drift and device changes, a soak test with a counting allocator (zero audio-thread
+allocations; 2 h nightly), an objective eval (SI-SDR, onset preservation, silence floor, gate
+chatter, loudness, latency, p99 block time) against a committed baseline, cargo-fuzz, Criterion
+benchmarks, Vitest + Playwright + axe for the UI, Lighthouse for the site, and a Windows installer
+smoke test that runs the installed app's `--self-test`.
+
+## Build from source
+
+Requirements: Rust 1.97 (pinned in `rust-toolchain.toml`), Node 22 with npm 11, and on Windows the
+MSVC build tools and WebView2 (preinstalled on Windows 11).
+
+```bash
+./models/fetch.sh                      # DeepFilterNet3 models, SHA-256 verified (PowerShell: models/fetch.ps1)
+cargo test --workspace --exclude deep_filter --release
+cd app && npm ci && npx tauri build    # NSIS + MSI in app/src-tauri/target/release/bundle
+```
+
+UI development without audio hardware: `cd app && npm run dev` opens the UI with a simulated host
+(append `?state=muted`, `?onboarded=0`, `?advanced=1`, `?cable=0` to explore states).
+
+Offline tools: `cargo run --release -p resona-cli -- --help` (process WAV files, generate test
+fixtures, run the eval, benchmark, self-test).
+
+## Repository
+
+| Path | What |
+|---|---|
+| `crates/resona-dsp` | DSP stages (filters, dynamics, leveler, limiter, resampler, gate) |
+| `crates/resona-ai` | DeepFilterNet3 / RNNoise / Silero VAD behind `Denoiser` / `Vad` traits (tract) |
+| `crates/resona-engine` | Signal chain, voice gate, presets, meters, inference worker, stream adapter, virtual backend |
+| `crates/resona-wasapi` | Windows WASAPI backend, device notifications, session list, monitor player |
+| `crates/resona-host` | App host: audio session lifecycle, settings, presets, Wi-Fi rules, self-test |
+| `crates/resona-cli` | Offline processing, fixture generation, eval, benchmarks |
+| `app/` | Svelte 5 UI + Tauri 2 desktop app (`app/src-tauri`) |
+| `site/` | Website (GitHub Pages) |
+| `docs/` | [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) · [Tuning](docs/TUNING.md) · [Testing](docs/TESTING.md) · [Privacy](docs/PRIVACY.md) · [Visual style](docs/VISUAL_STYLE.md) · [Roadmap](docs/ROADMAP.md) · [Manual tests](docs/MANUAL_TEST.md) · [Third-party notices](docs/THIRD_PARTY_NOTICES.md) |
+
+## Maintainers
+
+* Releases: push a tag `vX.Y.Z` — `release.yml` builds and smoke-tests the installers, runs the
+  eval, and publishes a GitHub Release with checksums, the eval report, screenshots and notes
+  generated from Conventional Commits.
+* Website: `pages.yml` deploys `/site` on every push to `main`. One-off setup: Settings → Pages →
+  Source: **GitHub Actions**.
+* Suggested branch protection for `main`: require a pull request, require the CI checks (Lint,
+  Test ubuntu/windows, Eval, App UI, Desktop app, Fuzz) and the Pages build to pass, and require
+  linear history.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). Third-party components and their licences are listed in
+[THIRD_PARTY_NOTICES](docs/THIRD_PARTY_NOTICES.md). VB-CABLE is a separate product by VB-Audio
+Software and is not bundled.
