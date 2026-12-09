@@ -110,6 +110,7 @@ pub struct MlStage {
 }
 
 /// Worker thread body.
+#[allow(clippy::too_many_arguments)] // each argument is one end of a channel the thread owns
 fn worker_loop(
     mut den: Option<Box<dyn Denoiser>>,
     mut vad: Option<Box<dyn Vad>>,

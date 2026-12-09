@@ -11,11 +11,13 @@
 mod com;
 mod devices;
 mod notify;
+mod player;
 mod sessions;
 mod stream;
 mod thread;
 
 pub use devices::{capture_endpoints, render_endpoints, vb_cable_render};
+pub use player::run_player;
 pub use sessions::live_sessions;
 
 use crate::idle::IdleTracker;
@@ -101,6 +103,7 @@ impl AudioBackend for WasapiBackend {
     ) -> anyhow::Result<RunStats> {
         let _com = com::ComGuard::mta()?;
         let _mmcss = thread::ProAudio::enter();
+        proc.prepare_thread();
         let fill_ms = self.cfg.target_fill_ms.unwrap_or(TARGET_FILL_MS);
 
         // Initial streams (allocation is fine here: audio hasn't started yet).

@@ -134,9 +134,13 @@ pub struct Controller {
     mode: MlMode,
     with_vad: bool,
     current: Mutex<(DenoiserKind, f32)>,
-    ml_info: Arc<Mutex<(String, Arc<MlStats>, DenoiserKind, usize, usize)>>,
+    ml_info: Arc<Mutex<MlInfo>>,
     building: Arc<AtomicBool>,
 }
+
+/// What the controller knows about the current neural stage: decision text, stats, kind,
+/// latency and pipeline delay (samples).
+type MlInfo = (String, Arc<MlStats>, DenoiserKind, usize, usize);
 
 /// Create an engine and its controller. Loads models (blocking, ~1–2 s): call off the audio thread.
 pub fn create(
@@ -283,7 +287,15 @@ impl Engine {
         self.chain.gate.floor.calibrate(floor_db);
     }
 
+    /// Per-thread set-up for the audio thread. `arc_swap` registers a small per-thread node the
+    /// first time a thread loads from an `ArcSwap`; do that here, before the real-time loop, rather
+    /// than on the first parameter change mid-call.
+    pub fn prepare_thread(&mut self) {
+        drop(self.shared.params.load());
+    }
+
     /// Process one 10 ms block (480 samples at 48 kHz). Real-time safe: no allocation, no locks.
+    /// Call [`Engine::prepare_thread`] once on the audio thread first.
     pub fn process_block(&mut self, input: &[f32], output: &mut [f32]) {
         debug_assert_eq!(input.len(), HOP);
         debug_assert_eq!(output.len(), HOP);

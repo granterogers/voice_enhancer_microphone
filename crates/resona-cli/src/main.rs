@@ -300,17 +300,24 @@ fn main() -> anyhow::Result<()> {
             let end = (start + 14 * 48_000).min(mix.len());
             // Process from the beginning so the state is warm, then cut the window.
             let (y, _) = s.process(&mix[..end]);
-            let a = &mix[start..end];
             let b = &y[start..end];
-            // Same loudness for a fair A/B: match RMS of the processed clip to the original's.
+            // A fair A/B: play the unprocessed clip at the same integrated loudness as the
+            // processed one, so "after" doesn't win just by being louder (peak-limited to -1 dBFS).
+            let a_raw = &mix[start..end];
+            let gain_db = metrics::integrated_lufs(b) - metrics::integrated_lufs(a_raw);
+            let peak = a_raw.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-6);
+            let g = (10f64.powf(gain_db / 20.0) as f32).min(0.891 / peak);
+            let a: Vec<f32> = a_raw.iter().map(|v| v * g).collect();
+            let a = &a[..];
             wav::write_48k_mono(&out.join("before.wav"), a)?;
             wav::write_48k_mono(&out.join("after.wav"), b)?;
-            let peaks = |x: &[f32]| -> Vec<f32> {
+            let peaks = |x: &[f32]| -> Vec<f64> {
                 let bins = 600;
                 let w = x.len().div_ceil(bins);
                 x.chunks(w)
                     .map(|c| {
-                        (c.iter().fold(0.0f32, |m, v| m.max(v.abs())) * 1000.0).round() / 1000.0
+                        let p = c.iter().fold(0.0f32, |m, v| m.max(v.abs())) as f64;
+                        (p * 1000.0).round() / 1000.0
                     })
                     .collect()
             };
