@@ -39,7 +39,11 @@ impl Denoiser for RnnoiseDenoiser {
     fn process(&mut self, hop: &mut [f32]) {
         debug_assert_eq!(hop.len(), DenoiseState::FRAME_SIZE);
         for (d, s) in self.tmp_in.iter_mut().zip(hop.iter()) {
-            let s = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+            let s = if s.is_finite() {
+                s.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
             *d = s * 32_767.0;
         }
         self.last_vad = self.st.process_frame(&mut self.tmp_out, &self.tmp_in);

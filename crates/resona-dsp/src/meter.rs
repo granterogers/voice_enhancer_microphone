@@ -11,6 +11,9 @@ pub struct Level {
 
 impl Level {
     pub fn measure(buf: &[f32]) -> Self {
-        Self { peak: crate::util::peak(buf), rms: crate::util::rms(buf) }
+        Self {
+            peak: crate::util::peak(buf),
+            rms: crate::util::rms(buf),
+        }
     }
 }

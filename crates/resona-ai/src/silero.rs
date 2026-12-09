@@ -48,7 +48,11 @@ impl SileroVad {
             s[CTX..].copy_from_slice(&self.pending);
         }
         self.context.copy_from_slice(&self.pending[WIN - CTX..]);
-        let out = self.plan.run(tvec!(self.input.clone().into(), self.state.clone().into(), self.sr.clone().into()))?;
+        let out = self.plan.run(tvec!(
+            self.input.clone().into(),
+            self.state.clone().into(),
+            self.sr.clone().into()
+        ))?;
         let p = *out[0].to_array_view::<f32>()?.iter().next().unwrap_or(&0.0);
         self.state = out[1].clone().into_tensor();
         Ok(p)
@@ -59,7 +63,11 @@ impl Vad for SileroVad {
     fn push(&mut self, samples: &[f32]) -> Option<f32> {
         let mut result = None;
         for &x in samples {
-            self.pending[self.npending] = if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
+            self.pending[self.npending] = if x.is_finite() {
+                x.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
             self.npending += 1;
             if self.npending == WIN {
                 self.npending = 0;

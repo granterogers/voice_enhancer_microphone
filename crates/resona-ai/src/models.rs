@@ -14,8 +14,14 @@ pub static SILERO_FROZEN: &[u8] = include_bytes!("../../../models/silero_vad_v6.
 #[cfg(feature = "embed-models")]
 fn embedded(name: &str) -> Option<&'static [u8]> {
     match name {
-        DFN3_LL => Some(include_bytes!(concat!(env!("RESONA_BUILD_MODELS_DIR"), "/DeepFilterNet3_ll_onnx.tar.gz"))),
-        DFN3 => Some(include_bytes!(concat!(env!("RESONA_BUILD_MODELS_DIR"), "/DeepFilterNet3_onnx.tar.gz"))),
+        DFN3_LL => Some(include_bytes!(concat!(
+            env!("RESONA_BUILD_MODELS_DIR"),
+            "/DeepFilterNet3_ll_onnx.tar.gz"
+        ))),
+        DFN3 => Some(include_bytes!(concat!(
+            env!("RESONA_BUILD_MODELS_DIR"),
+            "/DeepFilterNet3_onnx.tar.gz"
+        ))),
         _ => None,
     }
 }
@@ -52,7 +58,10 @@ pub fn load(name: &str) -> anyhow::Result<std::borrow::Cow<'static, [u8]>> {
             return Ok(std::borrow::Cow::Owned(std::fs::read(&p)?));
         }
     }
-    anyhow::bail!("model {name} not found (searched {:?}); run models/fetch.sh", search_dirs())
+    anyhow::bail!(
+        "model {name} not found (searched {:?}); run models/fetch.sh",
+        search_dirs()
+    )
 }
 
 /// True if the model can be loaded without error.

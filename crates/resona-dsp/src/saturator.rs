@@ -39,7 +39,10 @@ impl Saturator {
         self.exciter.set(0.0);
     }
     pub fn is_silent(&self) -> bool {
-        self.wet.is_settled() && self.wet.value() == 0.0 && self.exciter.is_settled() && self.exciter.value() == 0.0
+        self.wet.is_settled()
+            && self.wet.value() == 0.0
+            && self.exciter.is_settled()
+            && self.exciter.value() == 0.0
     }
     /// Tape-like soft-clip curve with unity small-signal gain.
     #[inline]
@@ -68,11 +71,16 @@ mod tests {
     #[test]
     fn subtle_at_speech_level() {
         let mut s = Saturator::new(0.15, -20.0, 48_000.0);
-        let mut b: Vec<f32> =
-            (0..4800).map(|i| (2.0 * std::f32::consts::PI * 200.0 * i as f32 / 48_000.0).sin() * 0.1).collect();
+        let mut b: Vec<f32> = (0..4800)
+            .map(|i| (2.0 * std::f32::consts::PI * 200.0 * i as f32 / 48_000.0).sin() * 0.1)
+            .collect();
         let orig = b.clone();
         s.process(&mut b);
-        let err: f32 = b.iter().zip(&orig).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+        let err: f32 = b
+            .iter()
+            .zip(&orig)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max);
         assert!(err < 0.01, "{err}");
     }
     #[test]

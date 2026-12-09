@@ -85,7 +85,11 @@ impl Compressor {
         self.p = p;
         self.thr.set(p.threshold_db);
         self.ratio.set(p.ratio.max(1.0));
-        let mk = if p.auto_makeup { Self::auto_makeup_db(&p) } else { p.makeup_db };
+        let mk = if p.auto_makeup {
+            Self::auto_makeup_db(&p)
+        } else {
+            p.makeup_db
+        };
         self.makeup.set(mk);
         self.att = tc_coef(p.attack_ms * 1e-3, self.fs);
         self.rel = tc_coef(p.release_ms * 1e-3, self.fs);
@@ -98,7 +102,11 @@ impl Compressor {
             let mk = self.makeup.next();
             let target = gain_computer(lin_to_db(x.abs()), t, r, self.p.knee_db);
             // Smooth gain (dB, ≤ 0): attack when reducing more, release when recovering.
-            let c = if target < self.gr_db { self.att } else { self.rel };
+            let c = if target < self.gr_db {
+                self.att
+            } else {
+                self.rel
+            };
             self.gr_db = target + c * (self.gr_db - target);
             max_gr = max_gr.max(-self.gr_db);
             *x *= db_to_lin(self.gr_db + mk);
@@ -134,10 +142,15 @@ mod tests {
 
     #[test]
     fn steady_state_matches_curve() {
-        let p = CompressorParams { auto_makeup: false, ..Default::default() };
+        let p = CompressorParams {
+            auto_makeup: false,
+            ..Default::default()
+        };
         let mut c = Compressor::new(p, 48_000.0);
         // DC-like square wave at -6 dBFS reaches the static gain (peak detector on |x|).
-        let mut buf: Vec<f32> = (0..48_000).map(|i| if (i / 24) % 2 == 0 { 0.5 } else { -0.5 }).collect();
+        let mut buf: Vec<f32> = (0..48_000)
+            .map(|i| if (i / 24) % 2 == 0 { 0.5 } else { -0.5 })
+            .collect();
         c.process(&mut buf);
         let got = lin_to_db(buf[47_999].abs()) - lin_to_db(0.5);
         let want = gain_computer(lin_to_db(0.5), -24.0, 3.0, 6.0);

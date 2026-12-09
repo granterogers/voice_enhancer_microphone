@@ -13,7 +13,11 @@ pub struct Smoothed {
 impl Smoothed {
     /// `tau_ms` is the time constant (≈ 63 % of the way). 10–30 ms is typical.
     pub fn new(value: f32, tau_ms: f32, fs: f32) -> Self {
-        Self { current: value, target: value, coef: tc_coef(tau_ms * 1e-3, fs) }
+        Self {
+            current: value,
+            target: value,
+            coef: tc_coef(tau_ms * 1e-3, fs),
+        }
     }
     pub fn set(&mut self, target: f32) {
         self.target = target;
@@ -58,7 +62,9 @@ pub struct BypassFade {
 
 impl BypassFade {
     pub fn new(enabled: bool, fs: f32) -> Self {
-        Self { mix: Smoothed::new(if enabled { 1.0 } else { 0.0 }, 10.0, fs) }
+        Self {
+            mix: Smoothed::new(if enabled { 1.0 } else { 0.0 }, 10.0, fs),
+        }
     }
     pub fn set_enabled(&mut self, on: bool) {
         self.mix.set(if on { 1.0 } else { 0.0 });

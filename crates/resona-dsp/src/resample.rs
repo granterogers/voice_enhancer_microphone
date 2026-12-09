@@ -17,7 +17,10 @@ struct Fifo {
 
 impl Fifo {
     fn new(cap: usize, history: usize) -> Self {
-        Self { buf: vec![0.0; cap], len: history }
+        Self {
+            buf: vec![0.0; cap],
+            len: history,
+        }
     }
     fn push(&mut self, x: &[f32]) -> usize {
         let n = x.len().min(self.buf.len() - self.len);
@@ -42,7 +45,10 @@ pub struct Hermite {
 impl Hermite {
     pub fn new(capacity: usize) -> Self {
         // Start with one sample of (zero) history so x[i-1] exists.
-        Self { f: Fifo::new(capacity + 4, 1), pos: 1.0 }
+        Self {
+            f: Fifo::new(capacity + 4, 1),
+            pos: 1.0,
+        }
     }
     pub fn push(&mut self, x: &[f32]) -> usize {
         self.f.push(x)
@@ -73,7 +79,9 @@ impl Hermite {
             n += 1;
             self.pos += ratio;
         }
-        let drop = (self.pos.floor() as usize).saturating_sub(1).min(self.f.len);
+        let drop = (self.pos.floor() as usize)
+            .saturating_sub(1)
+            .min(self.f.len);
         if drop > 0 {
             self.f.discard(drop);
             self.pos -= drop as f64;
@@ -110,10 +118,15 @@ impl Sinc {
                 // tap k multiplies x[i + k - half + 1], evaluated at i + frac
                 let t = (k as f64 - (half - 1.0)) - frac;
                 let x = t * cutoff;
-                let s = if x.abs() < 1e-12 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+                let s = if x.abs() < 1e-12 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+                };
                 let wpos = (t + half) / taps as f64;
                 let w = if (0.0..=1.0).contains(&wpos) {
-                    0.42 - 0.5 * (2.0 * std::f64::consts::PI * wpos).cos() + 0.08 * (4.0 * std::f64::consts::PI * wpos).cos()
+                    0.42 - 0.5 * (2.0 * std::f64::consts::PI * wpos).cos()
+                        + 0.08 * (4.0 * std::f64::consts::PI * wpos).cos()
                 } else {
                     0.0
                 };
@@ -126,7 +139,14 @@ impl Sinc {
             }
         }
         let hist = taps / 2;
-        Self { f: Fifo::new(capacity + taps * 2, hist), pos: hist as f64, taps, phases, table, nominal_ratio: ratio }
+        Self {
+            f: Fifo::new(capacity + taps * 2, hist),
+            pos: hist as f64,
+            taps,
+            phases,
+            table,
+            nominal_ratio: ratio,
+        }
     }
     pub fn ratio(&self) -> f64 {
         self.nominal_ratio
@@ -166,7 +186,9 @@ impl Sinc {
             n += 1;
             self.pos += ratio;
         }
-        let drop = (self.pos.floor() as usize).saturating_sub(half).min(self.f.len);
+        let drop = (self.pos.floor() as usize)
+            .saturating_sub(half)
+            .min(self.f.len);
         if drop > 0 {
             self.f.discard(drop);
             self.pos -= drop as f64;
@@ -206,7 +228,12 @@ impl Decimate3 {
         for t in taps.iter_mut() {
             *t = (*t as f64 / sum) as f32;
         }
-        Self { taps, hist: [0.0; 48], pos: 0, phase: 0 }
+        Self {
+            taps,
+            hist: [0.0; 48],
+            pos: 0,
+            phase: 0,
+        }
     }
     /// Push 48 kHz input; write 16 kHz samples into `out`, returning how many.
     pub fn process(&mut self, input: &[f32], out: &mut [f32]) -> usize {
@@ -246,13 +273,25 @@ pub struct DriftController {
 
 impl DriftController {
     pub fn new(target_samples: f64, max_dev: f64) -> Self {
-        Self { target: target_samples, kp: 2e-6, ki: 2e-8, integ: 0.0, max_dev, smoothed: target_samples, ratio: 1.0 }
+        Self {
+            target: target_samples,
+            kp: 2e-6,
+            ki: 2e-8,
+            integ: 0.0,
+            max_dev,
+            smoothed: target_samples,
+            ratio: 1.0,
+        }
     }
     pub fn target(&self) -> f64 {
         self.target
     }
     pub fn ratio(&self) -> f64 {
         self.ratio
+    }
+    /// Low-pass filtered fill level the controller acts on (samples).
+    pub fn smoothed_fill(&self) -> f64 {
+        self.smoothed
     }
     /// Feed the current fill (samples) once per block; returns the ratio to use.
     pub fn update(&mut self, fill: f64) -> f64 {
@@ -275,7 +314,9 @@ mod tests {
     use super::*;
 
     fn sine(f: f64, fs: f64, n: usize) -> Vec<f32> {
-        (0..n).map(|i| (2.0 * std::f64::consts::PI * f * i as f64 / fs).sin() as f32 * 0.5).collect()
+        (0..n)
+            .map(|i| (2.0 * std::f64::consts::PI * f * i as f64 / fs).sin() as f32 * 0.5)
+            .collect()
     }
 
     #[test]
@@ -371,7 +412,10 @@ mod tests {
                 }
             }
             assert_eq!(underruns, 0);
-            assert!(max_err < 96.0, "{ppm} ppm: max fill error {max_err} samples");
+            assert!(
+                max_err < 96.0,
+                "{ppm} ppm: max fill error {max_err} samples"
+            );
         }
     }
 }

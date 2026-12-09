@@ -1,0 +1,185 @@
+//! §7.2 robustness, smoothing and latency tests for the full chain.
+
+use proptest::prelude::*;
+use resona_engine::testsig::{voice_like, Noise};
+use resona_engine::*;
+
+const HOP: usize = 480;
+
+fn engine(p: EngineParams) -> Engine {
+    create(p, MlMode::Sync, false).unwrap().0
+}
+
+fn light() -> EngineParams {
+    // RNNoise keeps these tests independent of the downloaded DeepFilterNet archives.
+    EngineParams {
+        denoiser: DenoiserKind::Rnnoise,
+        ..Default::default()
+    }
+}
+
+fn run(e: &mut Engine, x: &[f32]) -> Vec<f32> {
+    let mut y = vec![0.0; x.len()];
+    for (i, o) in x.chunks(HOP).zip(y.chunks_mut(HOP)) {
+        e.process_block(i, o);
+    }
+    y
+}
+
+#[test]
+fn survives_hostile_inputs() {
+    let n = HOP * 200;
+    let mut noise = Noise::new(3);
+    let inputs: Vec<(&str, Vec<f32>)> = vec![
+        ("silence", vec![0.0; n]),
+        ("denormal", vec![1e-39; n]),
+        ("dc", vec![0.9; n]),
+        (
+            "square",
+            (0..n)
+                .map(|i| if (i / 60) % 2 == 0 { 1.0 } else { -1.0 })
+                .collect(),
+        ),
+        ("random", (0..n).map(|_| noise.white()).collect()),
+        (
+            "nan",
+            (0..n)
+                .map(|i| if i % 97 == 0 { f32::NAN } else { 0.1 })
+                .collect(),
+        ),
+        (
+            "inf",
+            (0..n)
+                .map(|i| if i % 13 == 0 { f32::INFINITY } else { -0.3 })
+                .collect(),
+        ),
+        ("huge", vec![1e20; n]),
+    ];
+    for kind in [DenoiserKind::Off, DenoiserKind::Rnnoise] {
+        for (name, x) in &inputs {
+            let mut e = engine(EngineParams {
+                denoiser: kind,
+                ..Default::default()
+            });
+            let y = run(&mut e, x);
+            assert!(
+                y.iter().all(|v| v.is_finite()),
+                "{kind:?}/{name}: non-finite output"
+            );
+            let peak = y.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            assert!(peak <= 1.0, "{kind:?}/{name}: peak {peak}");
+        }
+    }
+}
+
+/// Largest second difference of the output, i.e. a step/click detector. A 200 Hz sine at full
+/// scale has |Δ²| ≤ 7e-4; a −40 dBFS click is 1e-2.
+fn max_second_diff(y: &[f32]) -> f32 {
+    y.windows(3)
+        .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    /// Random parameter jumps every block never produce a click louder than −40 dBFS.
+    #[test]
+    fn parameter_jumps_never_click(seed in any::<u64>()) {
+        use rand::{Rng, SeedableRng};
+        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
+        let mut p = EngineParams { denoiser: DenoiserKind::Off, ..Default::default() };
+        p.gate.enabled = false;
+        let mut e = engine(p);
+        let n = HOP * 150;
+        let x: Vec<f32> = (0..n).map(|i| (2.0 * std::f32::consts::PI * 200.0 * i as f32 / 48_000.0).sin() * 0.3).collect();
+        let mut y = vec![0.0; n];
+        for (b, (i, o)) in x.chunks(HOP).zip(y.chunks_mut(HOP)).enumerate() {
+            if b > 10 {
+                let mut q = p;
+                q.input_trim_db = rng.gen_range(-12.0..12.0);
+                q.hp_hz = rng.gen_range(20.0..300.0);
+                q.hp_enabled = rng.gen_bool(0.5);
+                q.eq.mud_db = rng.gen_range(-12.0..12.0);
+                q.eq.presence_db = rng.gen_range(-12.0..12.0);
+                q.eq.presence_hz = rng.gen_range(1500.0..8000.0);
+                q.eq.warmth_db = rng.gen_range(-12.0..12.0);
+                q.eq.air_enabled = rng.gen_bool(0.5);
+                q.eq.boxy_enabled = rng.gen_bool(0.5);
+                q.comp.enabled = rng.gen_bool(0.5);
+                q.comp.ratio = rng.gen_range(1.0..10.0);
+                q.comp.threshold_db = rng.gen_range(-40.0..0.0);
+                q.sat_enabled = rng.gen_bool(0.5);
+                q.sat_wet = rng.gen_range(0.0..1.0);
+                q.deesser_enabled = rng.gen_bool(0.5);
+                q.leveler_enabled = rng.gen_bool(0.5);
+                q.limiter_enabled = rng.gen_bool(0.5);
+                q.bypass_all = rng.gen_bool(0.2);
+                e_apply(&mut e, q);
+            }
+            e.process_block(i, o);
+        }
+        let d = max_second_diff(&y[HOP * 10..]);
+        prop_assert!(d < 0.01, "click of {} dBFS", 20.0 * d.log10());
+    }
+}
+
+/// Apply parameters directly through a throwaway controller-less path.
+fn e_apply(e: &mut Engine, p: EngineParams) {
+    e.set_params_direct(p);
+}
+
+#[test]
+fn latency_readout_matches_measurement() {
+    for (name, p) in [
+        ("rnnoise", light()),
+        (
+            "off",
+            EngineParams {
+                denoiser: DenoiserKind::Off,
+                ..Default::default()
+            },
+        ),
+    ] {
+        let (measured, reported) = resona_engine::offline::measure_latency(p).unwrap();
+        assert!(
+            (measured as i64 - reported as i64).abs() <= 48,
+            "{name}: measured {measured} reported {reported}"
+        );
+    }
+}
+
+#[test]
+fn default_preset_latency_within_budget() {
+    if !resona_ai::models::available(resona_ai::models::DFN3_LL) {
+        eprintln!("NOTE: DeepFilterNet archives not fetched — default-latency test skipped");
+        return;
+    }
+    let (measured, reported) =
+        resona_engine::offline::measure_latency(EngineParams::default()).unwrap();
+    let ms = measured as f32 / 48.0;
+    assert!(
+        (measured as i64 - reported as i64).abs() <= 48,
+        "measured {measured} reported {reported}"
+    );
+    assert!(ms <= 35.0, "default in-engine latency {ms} ms > 35 ms");
+}
+
+#[test]
+fn voice_passes_and_silence_is_muted() {
+    let n = 48_000 * 6;
+    let x: Vec<f32> = (0..n)
+        .map(|i| voice_like(i as f64 / 48_000.0) as f32)
+        .collect();
+    let (y, _e) = resona_engine::offline::process_buffer(light(), &x, Some(-70.0)).unwrap();
+    // Voice during the first phrase is transmitted.
+    let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
+    assert!(rms(&y[4800..48_000]) > 0.01);
+    // Long silence (≥ 2.5 s after hold + release) is fully muted.
+    let mut p = light();
+    p.gate.mute_after_ms = 600.0;
+    let mut x2 = x.clone();
+    x2[48_000 * 2..].iter_mut().for_each(|v| *v = 0.0);
+    let (y2, _) = resona_engine::offline::process_buffer(p, &x2, Some(-70.0)).unwrap();
+    let tail = &y2[48_000 * 4..];
+    assert!(rms(tail) < 1e-4, "{}", rms(tail));
+}
