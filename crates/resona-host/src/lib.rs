@@ -42,7 +42,10 @@ mod tests {
         if std::env::var_os("RESONA_UPDATE_DEFAULTS").is_some() {
             std::fs::write(path, &want).unwrap();
         }
-        let got = std::fs::read_to_string(path).unwrap_or_default();
+        // Windows checkouts may convert to CRLF; compare content, not line endings.
+        let got = std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             got == want,
             "app/src/lib/defaults.json is stale: run `RESONA_UPDATE_DEFAULTS=1 cargo test -p resona-host`"

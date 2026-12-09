@@ -1,5 +1,6 @@
 //! COM apartment guard.
 
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 /// Joins the multithreaded apartment for the life of the guard (WASAPI objects are free-threaded
@@ -14,6 +15,10 @@ impl ComGuard {
         // S_OK / S_FALSE: initialised (S_FALSE = already, still needs a matching uninit).
         if hr.is_ok() {
             Ok(Self { owns: true })
+        } else if hr == RPC_E_CHANGED_MODE {
+            // The thread is already in a single-threaded apartment (e.g. a UI thread): COM is
+            // usable as is, and this guard must not uninitialise it.
+            Ok(Self { owns: false })
         } else {
             anyhow::bail!("CoInitializeEx(MTA) failed: {hr:?}")
         }
