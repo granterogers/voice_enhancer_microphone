@@ -1,8 +1,14 @@
 [package]
 name = "resona-ai"
+description = "Resona model wrappers: DeepFilterNet3 (LL/standard), RNNoise, Silero VAD"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[features]
+default = []
+# Embed the DeepFilterNet model archives (fetched by models/fetch.{sh,ps1}) into the binary.
+embed-models = []
 
 [dependencies]
 deep_filter = { workspace = true }
@@ -11,3 +17,4 @@ ndarray = { workspace = true }
 nnnoiseless = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
+serde = { workspace = true }

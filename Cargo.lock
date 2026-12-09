@@ -1083,6 +1083,7 @@ dependencies = [
  "log",
  "ndarray",
  "nnnoiseless",
+ "serde",
  "tract-onnx",
 ]
 
