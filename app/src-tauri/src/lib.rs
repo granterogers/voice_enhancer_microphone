@@ -1,0 +1,664 @@
+//! Resona desktop app: a thin Tauri layer over `resona-host`. The web view only talks to the
+//! commands below; audio never leaves the host process and nothing here runs on the audio thread.
+
+use resona_engine::{EngineParams, LatencyReport, Preset, SimpleControls};
+use resona_host::diagnostics::Diagnostics;
+use resona_host::settings::write_atomic;
+use resona_host::{ssid, AudioHost, BackendChoice, Endpoint, HostStatus, PresetStore, Settings};
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_opener::OpenerExt;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const RELEASES_API: &str =
+    "https://api.github.com/repos/granterogers/voice_enhancer_microphone/releases/latest";
+/// The only URLs the UI may ask the host to open.
+const URL_ALLOW: [&str; 2] = [
+    "https://vb-audio.com/",
+    "https://github.com/granterogers/voice_enhancer_microphone",
+];
+
+struct Inner {
+    settings: Settings,
+    presets: PresetStore,
+    params: EngineParams,
+    params_dirty: bool,
+}
+
+pub struct AppState {
+    host: Arc<AudioHost>,
+    inner: Mutex<Inner>,
+    dir: PathBuf,
+    tray_mute: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    version: &'static str,
+    params: EngineParams,
+    presets: Vec<Preset>,
+    settings: Settings,
+    devices: Vec<Endpoint>,
+    status: HostStatus,
+    latency: LatencyReport,
+}
+
+type R<T> = Result<T, String>;
+fn e2s(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+impl AppState {
+    fn apply(&self, app: &AppHandle, p: EngineParams) -> EngineParams {
+        let p = p.sanitized();
+        self.host.controller().set_params(p);
+        let mut g = self.inner.lock().unwrap();
+        g.params = p;
+        g.params_dirty = true;
+        drop(g);
+        let _ = app;
+        p
+    }
+
+    fn save_settings(&self, s: &Settings) {
+        if let Err(e) = s.save(&self.dir) {
+            log::warn!("couldn't save settings: {e:#}");
+        }
+    }
+
+    fn apply_preset(&self, app: &AppHandle, id: &str) -> R<EngineParams> {
+        let (preset, trim) = {
+            let g = self.inner.lock().unwrap();
+            (
+                g.presets
+                    .get(id)
+                    .ok_or_else(|| format!("unknown preset {id}"))?,
+                g.params.input_trim_db,
+            )
+        };
+        // A preset sets the sound; the mic's input trim belongs to the device, so it's kept.
+        let p = EngineParams {
+            input_trim_db: trim,
+            bypass_all: false,
+            ..preset.params
+        };
+        let p = self.apply(app, p);
+        let s = {
+            let mut g = self.inner.lock().unwrap();
+            g.settings.active_preset = id.into();
+            g.settings.clone()
+        };
+        self.save_settings(&s);
+        Ok(p)
+    }
+
+    fn set_mute(&self, app: &AppHandle, muted: bool) {
+        self.host.controller().set_manual_mute(muted);
+        if let Some(item) = self.tray_mute.lock().unwrap().as_ref() {
+            let _ = item.set_checked(muted);
+        }
+        if let Some(tray) = app.tray_by_id("main") {
+            let _ = tray.set_tooltip(Some(if muted { "Resona — muted" } else { "Resona" }));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- commands
+
+#[tauri::command]
+fn snapshot(state: State<'_, AppState>) -> Snapshot {
+    let g = state.inner.lock().unwrap();
+    Snapshot {
+        version: VERSION,
+        params: g.params,
+        presets: g.presets.all(),
+        settings: g.settings.clone(),
+        devices: state.host.devices(),
+        status: state.host.status(),
+        latency: state.host.latency(),
+    }
+}
+
+#[tauri::command]
+fn set_params(app: AppHandle, state: State<'_, AppState>, params: EngineParams) {
+    state.apply(&app, params);
+}
+
+#[tauri::command]
+fn set_simple(app: AppHandle, state: State<'_, AppState>, simple: SimpleControls) -> EngineParams {
+    let mut p = state.inner.lock().unwrap().params;
+    p.apply_simple(simple);
+    state.apply(&app, p)
+}
+
+#[tauri::command]
+fn apply_preset(app: AppHandle, state: State<'_, AppState>, id: String) -> R<EngineParams> {
+    state.apply_preset(&app, &id)
+}
+
+#[tauri::command]
+fn save_preset(state: State<'_, AppState>, name: String, params: EngineParams) -> R<Vec<Preset>> {
+    let mut g = state.inner.lock().unwrap();
+    let id = g.presets.save(&name, params).map_err(e2s)?;
+    g.settings.active_preset = id;
+    let s = g.settings.clone();
+    let all = g.presets.all();
+    drop(g);
+    state.save_settings(&s);
+    Ok(all)
+}
+
+#[tauri::command]
+fn delete_preset(state: State<'_, AppState>, id: String) -> R<Vec<Preset>> {
+    let mut g = state.inner.lock().unwrap();
+    g.presets.delete(&id).map_err(e2s)?;
+    Ok(g.presets.all())
+}
+
+#[tauri::command]
+fn set_mute(app: AppHandle, state: State<'_, AppState>, muted: bool) {
+    state.set_mute(&app, muted);
+}
+
+#[tauri::command]
+fn set_bypass(app: AppHandle, state: State<'_, AppState>, bypass: bool) {
+    let mut p = state.inner.lock().unwrap().params;
+    p.bypass_all = bypass;
+    state.apply(&app, p);
+}
+
+#[tauri::command]
+fn start_calibration(state: State<'_, AppState>, skip_speech: bool) {
+    state.host.controller().start_calibration(skip_speech);
+}
+
+#[tauri::command]
+fn apply_calibration(app: AppHandle, state: State<'_, AppState>) -> R<EngineParams> {
+    let st = state.host.status();
+    let delta = st
+        .calib_suggested_trim_db
+        .ok_or("calibration hasn't finished")?;
+    let mut p = state.inner.lock().unwrap().params;
+    p.input_trim_db = (p.input_trim_db + delta).clamp(-24.0, 24.0);
+    Ok(state.apply(&app, p))
+}
+
+#[tauri::command]
+fn list_devices(state: State<'_, AppState>) -> Vec<Endpoint> {
+    state.host.devices()
+}
+
+#[tauri::command]
+fn set_capture_device(state: State<'_, AppState>, id: Option<String>) {
+    let s = {
+        let mut g = state.inner.lock().unwrap();
+        g.settings.capture_id = id.clone();
+        g.settings.clone()
+    };
+    state.save_settings(&s);
+    state.host.restart(id);
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Settings {
+    let s = settings.sanitized();
+    let old = std::mem::replace(&mut state.inner.lock().unwrap().settings, s.clone());
+    state.save_settings(&s);
+    if old.hotkey_mute != s.hotkey_mute || old.hotkey_bypass != s.hotkey_bypass {
+        register_hotkeys(&app, &s);
+    }
+    if old.autostart != s.autostart {
+        let al = app.autolaunch();
+        let r = if s.autostart {
+            al.enable()
+        } else {
+            al.disable()
+        };
+        if let Err(e) = r {
+            log::warn!("autostart: {e}");
+        }
+    }
+    s
+}
+
+#[tauri::command]
+fn latency(state: State<'_, AppState>) -> LatencyReport {
+    state.host.latency()
+}
+
+#[tauri::command]
+fn record_start(state: State<'_, AppState>) {
+    state.host.record_start();
+}
+
+#[tauri::command]
+fn playback(state: State<'_, AppState>, which: String) -> R<()> {
+    state.host.playback(which != "before").map_err(e2s)
+}
+
+#[tauri::command]
+fn stop_playback(state: State<'_, AppState>) {
+    state.host.stop_playback();
+}
+
+#[tauri::command]
+fn discard_recording(state: State<'_, AppState>) {
+    state.host.discard_recording();
+}
+
+#[tauri::command]
+fn set_monitor(state: State<'_, AppState>, on: bool) {
+    state.host.set_monitor(on);
+}
+
+#[tauri::command]
+fn export_diagnostics(app: AppHandle, state: State<'_, AppState>) -> R<String> {
+    let g = state.inner.lock().unwrap();
+    let status = state.host.status();
+    let latency = state.host.latency();
+    let d = Diagnostics {
+        app_version: VERSION,
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        cpu_threads: std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(1),
+        settings: &g.settings,
+        params: &g.params,
+        status: &status,
+        latency: &latency,
+        capture_devices: state.host.devices().into_iter().map(|e| e.name).collect(),
+        render_devices: state
+            .host
+            .render_devices()
+            .into_iter()
+            .map(|e| e.name)
+            .collect(),
+    };
+    let dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().desktop_dir())
+        .map_err(e2s)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("resona-diagnostics-{stamp}.json"));
+    write_atomic(&path, d.to_json().as_bytes()).map_err(e2s)?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> R<()> {
+    if !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
+        return Err("URL not allowed".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e2s)
+}
+
+// ---------------------------------------------------------------- background work
+
+fn toggle_mute(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let m = !state.host.controller().manual_mute();
+    state.set_mute(app, m);
+    let _ = app.emit("status", state.host.status());
+}
+
+fn toggle_bypass(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (mut p, id) = {
+        let g = state.inner.lock().unwrap();
+        (g.params, g.settings.active_preset.clone())
+    };
+    p.bypass_all = !p.bypass_all;
+    let p = state.apply(app, p);
+    let _ = app.emit(
+        "params",
+        serde_json::json!({ "params": p, "preset_id": id }),
+    );
+}
+
+fn register_hotkeys(app: &AppHandle, s: &Settings) {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    for (acc, which) in [(&s.hotkey_mute, 0u8), (&s.hotkey_bypass, 1u8)] {
+        let Ok(sc) = acc.parse::<Shortcut>() else {
+            log::warn!("invalid hotkey {acc}");
+            continue;
+        };
+        let r = gs.on_shortcut(sc, move |app, _sc, ev| {
+            if ev.state() == ShortcutState::Pressed {
+                if which == 0 {
+                    toggle_mute(app);
+                } else {
+                    toggle_bypass(app);
+                }
+            }
+        });
+        if let Err(e) = r {
+            log::warn!("couldn't register {acc}: {e}");
+        }
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open Resona", true, None::<&str>)?;
+    let mute = CheckMenuItem::with_id(app, "mute", "Mute microphone", true, false, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Resona", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &mute, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
+    *app.state::<AppState>().tray_mute.lock().unwrap() = Some(mute);
+    let mut b = TrayIconBuilder::with_id("main")
+        .tooltip("Resona")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, ev| match ev.id().as_ref() {
+            "open" => show_main(app),
+            "mute" => toggle_mute(app),
+            "quit" => {
+                app.state::<AppState>().host.shutdown();
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = ev
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    b.build(app)?;
+    Ok(())
+}
+
+/// Meters at ~30 Hz, status at 1 Hz, SSID every 5 s, params persisted every 2 s when changed,
+/// and (if enabled) one update check a day.
+fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
+    std::thread::Builder::new()
+        .name("resona-ui-pump".into())
+        .spawn(move || {
+            let state = app.state::<AppState>();
+            let mut last_status = Instant::now() - Duration::from_secs(10);
+            let mut last_ssid = Instant::now() - Duration::from_secs(60);
+            let mut last_save = Instant::now();
+            let mut last_update: Option<Instant> = None;
+            let mut cur_ssid: Option<String> = None;
+            while !stop.load(Ordering::Acquire) {
+                if let Some(m) = state.host.poll_meters() {
+                    let _ = app.emit("meters", m);
+                }
+                if last_status.elapsed() >= Duration::from_secs(1) {
+                    last_status = Instant::now();
+                    let _ = app.emit("status", state.host.status());
+                }
+                if last_ssid.elapsed() >= Duration::from_secs(5) {
+                    last_ssid = Instant::now();
+                    let now = ssid::current_ssid();
+                    if now != cur_ssid {
+                        cur_ssid = now.clone();
+                        state.host.set_ssid(now.clone());
+                        let rule = now.as_deref().and_then(|s| {
+                            let g = state.inner.lock().unwrap();
+                            ssid::rule_for(&g.settings.ssid_rules, s)
+                                .filter(|r| r.preset_id != g.settings.active_preset)
+                                .map(|r| r.preset_id.clone())
+                        });
+                        if let Some(id) = rule {
+                            if let Ok(p) = state.apply_preset(&app, &id) {
+                                let _ = app.emit(
+                                    "params",
+                                    serde_json::json!({ "params": p, "preset_id": id }),
+                                );
+                            }
+                        }
+                    }
+                }
+                if last_save.elapsed() >= Duration::from_secs(2) {
+                    last_save = Instant::now();
+                    let mut g = state.inner.lock().unwrap();
+                    if g.params_dirty {
+                        g.params_dirty = false;
+                        let p = EngineParams {
+                            bypass_all: false,
+                            ..g.params
+                        };
+                        drop(g);
+                        if let Ok(j) = serde_json::to_string_pretty(&p) {
+                            let _ = write_atomic(&state.dir.join("params.json"), j.as_bytes());
+                        }
+                    }
+                }
+                let want_update = state.inner.lock().unwrap().settings.check_updates;
+                if want_update
+                    && last_update
+                        .map(|t| t.elapsed() > Duration::from_secs(86_400))
+                        .unwrap_or(true)
+                {
+                    last_update = Some(Instant::now());
+                    let app2 = app.clone();
+                    std::thread::spawn(move || {
+                        if let Some(v) = check_update() {
+                            let _ = app2.emit("update", v);
+                        }
+                    });
+                }
+                std::thread::sleep(Duration::from_millis(33));
+            }
+        })
+        .expect("spawn ui pump");
+}
+
+/// The single optional network call (docs/PRIVACY.md): the latest release tag, nothing sent but
+/// a generic User-Agent.
+fn check_update() -> Option<String> {
+    let tls = native_tls::TlsConnector::new().ok()?;
+    let agent = ureq::AgentBuilder::new()
+        .tls_connector(Arc::new(tls))
+        .timeout(Duration::from_secs(10))
+        .build();
+    let v: serde_json::Value = agent
+        .get(RELEASES_API)
+        .set("User-Agent", "Resona-update-check")
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .ok()?
+        .into_json()
+        .ok()?;
+    let tag = v
+        .get("tag_name")?
+        .as_str()?
+        .trim_start_matches('v')
+        .to_string();
+    (version_newer(&tag, VERSION)).then_some(tag)
+}
+
+fn version_newer(a: &str, b: &str) -> bool {
+    let parse = |s: &str| -> Vec<u64> {
+        s.split(['.', '-'])
+            .take(3)
+            .map(|x| x.parse().unwrap_or(0))
+            .collect()
+    };
+    parse(a) > parse(b)
+}
+
+fn load_params(dir: &std::path::Path, settings: &Settings, presets: &PresetStore) -> EngineParams {
+    let from_file = std::fs::read_to_string(dir.join("params.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<EngineParams>(&s).ok());
+    let p = from_file
+        .or_else(|| presets.get(&settings.active_preset).map(|p| p.params))
+        .unwrap_or_default();
+    EngineParams {
+        bypass_all: false,
+        ..p
+    }
+    .sanitized()
+}
+
+// ---------------------------------------------------------------- entry points
+
+/// `resona --self-test [--seconds N]`: exit 0 on pass. Output goes to stdout (when redirected) and
+/// to `%TEMP%\resona-self-test.txt`.
+pub fn self_test(args: &[String]) -> i32 {
+    let secs = args
+        .iter()
+        .position(|a| a == "--seconds")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5.0);
+    let r = resona_host::selftest::run(secs);
+    let text = r.lines.join("\n") + "\n";
+    print!("{text}");
+    let _ = std::fs::write(std::env::temp_dir().join("resona-self-test.txt"), &text);
+    if r.pass {
+        0
+    } else {
+        1
+    }
+}
+
+pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    let minimized = std::env::args().any(|a| a == "--minimized");
+    let demo = std::env::args().any(|a| a == "--demo");
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop2 = stop.clone();
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
+        .setup(move |app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let settings = Settings::load(&dir);
+            let presets = PresetStore::open(dir.join("presets"));
+            let params = load_params(&dir, &settings, &presets);
+            let host = AudioHost::start(
+                params,
+                if demo {
+                    BackendChoice::Demo
+                } else {
+                    BackendChoice::Auto
+                },
+                settings.capture_id.clone(),
+            )
+            .map_err(|e| -> Box<dyn std::error::Error> { format!("{e:#}").into() })?;
+            let first_run = !settings.onboarded;
+            let start_hidden = (minimized || settings.start_minimized) && !first_run;
+            if first_run && settings.autostart {
+                let _ = app.autolaunch().enable();
+            }
+            register_hotkeys(app.handle(), &settings);
+            app.manage(AppState {
+                host,
+                inner: Mutex::new(Inner {
+                    settings,
+                    presets,
+                    params,
+                    params_dirty: false,
+                }),
+                dir,
+                tray_mute: Mutex::new(None),
+            });
+            build_tray(app.handle())?;
+            spawn_pumps(app.handle().clone(), stop2.clone());
+            if !start_hidden {
+                show_main(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                let app = window.app_handle();
+                let keep = app
+                    .state::<AppState>()
+                    .inner
+                    .lock()
+                    .unwrap()
+                    .settings
+                    .close_to_tray;
+                if keep {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            set_params,
+            set_simple,
+            apply_preset,
+            save_preset,
+            delete_preset,
+            set_mute,
+            set_bypass,
+            start_calibration,
+            apply_calibration,
+            list_devices,
+            set_capture_device,
+            save_settings,
+            latency,
+            record_start,
+            playback,
+            stop_playback,
+            set_monitor,
+            discard_recording,
+            export_diagnostics,
+            open_url,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Resona")
+        .run(move |app, ev| {
+            if let tauri::RunEvent::Exit = ev {
+                stop.store(true, Ordering::Release);
+                if let Some(s) = app.try_state::<AppState>() {
+                    s.host.shutdown();
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn versions_compare() {
+        assert!(super::version_newer("0.2.0", "0.1.9"));
+        assert!(super::version_newer("1.0.0", "0.9.9"));
+        assert!(!super::version_newer("0.1.0", "0.1.0"));
+        assert!(!super::version_newer("0.1.0-beta", "0.1.0"));
+    }
+}

@@ -1,0 +1,49 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type { Bridge, Unlisten } from "./bridge";
+import type { EngineParams, HostStatus, UiMeters } from "./types";
+
+function sub<T>(event: string, cb: (p: T) => void): Unlisten {
+  let un: (() => void) | null = null;
+  let dead = false;
+  listen<T>(event, (e) => cb(e.payload)).then((u) => {
+    if (dead) u();
+    else un = u;
+  });
+  return () => {
+    dead = true;
+    un?.();
+  };
+}
+
+export function createTauriBridge(): Bridge {
+  return {
+    kind: "tauri",
+    snapshot: () => invoke("snapshot"),
+    setParams: (params) => invoke("set_params", { params }),
+    setSimple: (simple) => invoke("set_simple", { simple }),
+    applyPreset: (id) => invoke("apply_preset", { id }),
+    savePreset: (name, params) => invoke("save_preset", { name, params }),
+    deletePreset: (id) => invoke("delete_preset", { id }),
+    setMute: (muted) => invoke("set_mute", { muted }),
+    setBypass: (bypass) => invoke("set_bypass", { bypass }),
+    startCalibration: (skipSpeech) => invoke("start_calibration", { skipSpeech }),
+    applyCalibration: () => invoke("apply_calibration"),
+    listDevices: () => invoke("list_devices"),
+    setCaptureDevice: (id) => invoke("set_capture_device", { id }),
+    saveSettings: (settings) => invoke("save_settings", { settings }),
+    latency: () => invoke("latency"),
+    recordStart: () => invoke("record_start"),
+    playback: (which) => invoke("playback", { which }),
+    stopPlayback: () => invoke("stop_playback"),
+    discardRecording: () => invoke("discard_recording"),
+    setMonitor: (on) => invoke("set_monitor", { on }),
+    exportDiagnostics: () => invoke("export_diagnostics"),
+    openUrl: (url) => invoke("open_url", { url }),
+    onMeters: (cb) => sub<UiMeters>("meters", cb),
+    onStatus: (cb) => sub<HostStatus>("status", cb),
+    onParams: (cb) =>
+      sub<{ params: EngineParams; preset_id: string }>("params", (p) => cb(p.params, p.preset_id)),
+    onUpdate: (cb) => sub<string>("update", cb),
+  };
+}

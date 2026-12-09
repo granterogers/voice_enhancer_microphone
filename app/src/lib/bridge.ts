@@ -1,0 +1,64 @@
+// The UI talks to the audio host only through this interface. In the desktop app it is backed by
+// Tauri commands and events (tauri-bridge.ts); in a plain browser (dev server, Playwright, the
+// website demo) by a simulated host (mock-bridge.ts) so the whole UI can be exercised without audio.
+
+import type {
+  EngineParams,
+  HostStatus,
+  LatencyReport,
+  Preset,
+  Settings,
+  SimpleControls,
+  Snapshot,
+  UiMeters,
+  Endpoint,
+} from "./types";
+
+export type Unlisten = () => void;
+
+export interface Bridge {
+  readonly kind: "tauri" | "mock";
+  snapshot(): Promise<Snapshot>;
+  setParams(p: EngineParams): Promise<void>;
+  setSimple(s: SimpleControls): Promise<EngineParams>;
+  applyPreset(id: string): Promise<EngineParams>;
+  savePreset(name: string, params: EngineParams): Promise<Preset[]>;
+  deletePreset(id: string): Promise<Preset[]>;
+  setMute(muted: boolean): Promise<void>;
+  setBypass(bypass: boolean): Promise<void>;
+  startCalibration(skipSpeech: boolean): Promise<void>;
+  applyCalibration(): Promise<EngineParams>;
+  listDevices(): Promise<Endpoint[]>;
+  setCaptureDevice(id: string | null): Promise<void>;
+  saveSettings(s: Settings): Promise<Settings>;
+  latency(): Promise<LatencyReport>;
+  recordStart(): Promise<void>;
+  playback(which: "before" | "after"): Promise<void>;
+  stopPlayback(): Promise<void>;
+  /** Forget the 10 s recording (privacy: kept in memory only while the panel is open). */
+  discardRecording(): Promise<void>;
+  setMonitor(on: boolean): Promise<void>;
+  exportDiagnostics(): Promise<string>;
+  openUrl(url: string): Promise<void>;
+  onMeters(cb: (m: UiMeters) => void): Unlisten;
+  onStatus(cb: (s: HostStatus) => void): Unlisten;
+  /** Params changed by the host (hotkey, tray, SSID rule). */
+  onParams(cb: (p: EngineParams, presetId: string) => void): Unlisten;
+  /** A newer release exists (only when "Check for updates" is on). */
+  onUpdate(cb: (version: string) => void): Unlisten;
+}
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+let cached: Promise<Bridge> | null = null;
+
+export function getBridge(): Promise<Bridge> {
+  if (!cached) {
+    cached = isTauri()
+      ? import("./tauri-bridge").then((m) => m.createTauriBridge())
+      : import("./mock-bridge").then((m) => m.createMockBridge());
+  }
+  return cached;
+}

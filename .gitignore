@@ -3,7 +3,6 @@
 /models/dl/
 /out/
 *.wav
-!/site/public/demo/*.wav
 .DS_Store
 /app/dist
 /app/src-tauri/target
@@ -15,3 +14,7 @@
 /fuzz/artifacts
 playwright-report/
 test-results/
+/app/screenshots/
+/site/.lighthouseci
+/site/public/demo/
+/app/src-tauri/gen/

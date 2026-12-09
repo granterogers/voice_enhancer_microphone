@@ -1,0 +1,27 @@
+[package]
+name = "resona-host"
+description = "Resona's app host: audio session lifecycle, settings, presets, SSID rules, metering for the UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# Bake the DeepFilterNet archives into the binary (release builds of the app).
+embed-models = ["resona-ai/embed-models"]
+
+[dependencies]
+resona-ai.workspace = true
+resona-engine.workspace = true
+resona-dsp.workspace = true
+resona-wasapi.workspace = true
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rtrb.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

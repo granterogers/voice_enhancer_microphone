@@ -1,0 +1,635 @@
+//! The audio host: owns the engine, runs the backend on a dedicated audio thread, and serves the
+//! UI (status, meters, calibration, record/playback, monitor). Everything here runs on non-audio
+//! threads; the audio thread only ever sees the engine wrapped in a [`Tapped`].
+
+use crate::meters::{MeterAggregator, UiMeters};
+use crate::tap::Tapped;
+use resona_engine::{
+    AudioBackend, CalibrationPhase, Controller, DenoiserKind, Engine, EngineParams, LatencyReport,
+    MeterFrame, MlMode,
+};
+use resona_wasapi::{Endpoint, LiveSession};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+const RECORD_SECONDS: usize = 10;
+const RECORD_SAMPLES: usize = 48_000 * RECORD_SECONDS;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingState {
+    Idle,
+    Recording,
+    Ready,
+    Playing,
+}
+
+/// ~1 Hz status for the UI (mirrors `HostStatus` in app/src/lib/types.ts).
+#[derive(Clone, Debug, Serialize)]
+pub struct HostStatus {
+    pub running: bool,
+    pub backend: String,
+    pub error: Option<String>,
+    pub vb_cable_missing: bool,
+    pub capture_name: String,
+    pub render_name: String,
+    pub idle: bool,
+    pub live_in: Vec<LiveSession>,
+    pub cpu_load: f32,
+    pub latency_ms: f32,
+    pub io_latency_ms: f32,
+    pub late_blocks: u64,
+    pub blocks: u64,
+    pub manual_mute: bool,
+    pub calibration: CalibrationPhase,
+    pub calib_floor_db: Option<f32>,
+    pub calib_suggested_trim_db: Option<f32>,
+    pub calib_talker_db: Option<f32>,
+    pub ml_decision: String,
+    pub denoiser: DenoiserKind,
+    pub rebuilding: bool,
+    pub ssid: Option<String>,
+    pub recording: RecordingState,
+    pub monitor: bool,
+}
+
+/// Which audio backend to run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackendChoice {
+    /// WASAPI on Windows (mic → VB-CABLE); the demo backend elsewhere.
+    Auto,
+    /// Synthetic input, no devices (UI development, screenshots).
+    Demo,
+}
+
+enum BackendInfo {
+    Demo,
+    #[cfg(windows)]
+    Wasapi(Arc<resona_wasapi::win::BackendShared>),
+}
+
+type AudioResult = (Tapped<Engine>, anyhow::Result<resona_engine::RunStats>);
+
+struct Running {
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<AudioResult>,
+    info: BackendInfo,
+}
+
+/// Monitor / playback output.
+struct Player {
+    tx: rtrb::Producer<f32>,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    capacity: usize,
+}
+
+impl Player {
+    fn open(demo: bool) -> Self {
+        let capacity = 48_000 / 5; // 200 ms
+        let (tx, rx) = rtrb::RingBuffer::new(capacity);
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("resona-player".into())
+            .spawn(move || {
+                #[cfg(windows)]
+                if !demo {
+                    let r = resona_wasapi::win::run_player(rx, &s, |r| {
+                        if let Err(e) = r {
+                            log::warn!("monitor output unavailable: {e:#}");
+                        }
+                    });
+                    if let Err(e) = r {
+                        log::warn!("player stopped: {e:#}");
+                    }
+                    return;
+                }
+                let _ = demo;
+                null_player(rx, &s);
+            })
+            .ok();
+        Self {
+            tx,
+            stop,
+            thread,
+            capacity,
+        }
+    }
+    fn drained(&self) -> bool {
+        self.tx.slots() == self.capacity
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// Consumes samples in real time without a device (demo / non-Windows).
+fn null_player(mut rx: rtrb::Consumer<f32>, stop: &AtomicBool) {
+    while !stop.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(10));
+        let n = rx.slots().min(480);
+        if let Ok(c) = rx.read_chunk(n) {
+            c.commit_all();
+        }
+    }
+}
+
+struct TapCtl {
+    rec: RecordingState,
+    before: Vec<f32>,
+    after: Vec<f32>,
+    play: Option<(bool, usize)>,
+    monitor: bool,
+    player: Option<Player>,
+}
+
+pub struct AudioHost {
+    ctl: Arc<Controller>,
+    demo: bool,
+    running: Mutex<Option<Running>>,
+    parked: Mutex<Option<Tapped<Engine>>>,
+    last_error: Mutex<Option<String>>,
+    meters: Mutex<(rtrb::Consumer<MeterFrame>, MeterAggregator)>,
+    tap_on: Arc<AtomicBool>,
+    tap: Arc<Mutex<TapCtl>>,
+    tap_stop: Arc<AtomicBool>,
+    tap_thread: Mutex<Option<JoinHandle<()>>>,
+    ssid: Mutex<Option<String>>,
+}
+
+impl AudioHost {
+    /// Build the engine (loads models; ~1–2 s) and start audio. Never fails because of devices: a
+    /// device problem is reported in [`HostStatus::error`] and retried on [`Self::restart`].
+    pub fn start(
+        params: EngineParams,
+        backend: BackendChoice,
+        capture_id: Option<String>,
+    ) -> anyhow::Result<Arc<Self>> {
+        let (engine, ctl) = resona_engine::create(params, MlMode::Auto, true)?;
+        let meters = ctl
+            .take_meters()
+            .ok_or_else(|| anyhow::anyhow!("meter stream already taken"))?;
+        let (tapped, tap_rx, tap_on) = Tapped::new(engine, 0.5);
+        let demo = backend == BackendChoice::Demo || !cfg!(windows);
+        let host = Arc::new(Self {
+            ctl: Arc::new(ctl),
+            demo,
+            running: Mutex::new(None),
+            parked: Mutex::new(Some(tapped)),
+            last_error: Mutex::new(None),
+            meters: Mutex::new((meters, MeterAggregator::default())),
+            tap_on,
+            tap: Arc::new(Mutex::new(TapCtl {
+                rec: RecordingState::Idle,
+                before: Vec::new(),
+                after: Vec::new(),
+                play: None,
+                monitor: false,
+                player: None,
+            })),
+            tap_stop: Arc::new(AtomicBool::new(false)),
+            tap_thread: Mutex::new(None),
+            ssid: Mutex::new(None),
+        });
+        host.spawn_tap_worker(tap_rx);
+        host.launch(capture_id);
+        Ok(host)
+    }
+
+    pub fn controller(&self) -> &Controller {
+        &self.ctl
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.demo
+    }
+
+    fn launch(&self, capture_id: Option<String>) {
+        let Some(mut tapped) = self.parked.lock().unwrap().take() else {
+            return;
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (mut backend, info): (Box<dyn AudioBackend + Send>, BackendInfo) =
+            self.make_backend(capture_id);
+        let s = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("resona-audio".into())
+            .spawn(move || {
+                let r = backend.run(&mut tapped, &s);
+                (tapped, r)
+            })
+            .expect("spawn audio thread");
+        *self.running.lock().unwrap() = Some(Running { stop, thread, info });
+    }
+
+    #[cfg(windows)]
+    fn make_backend(
+        &self,
+        capture_id: Option<String>,
+    ) -> (Box<dyn AudioBackend + Send>, BackendInfo) {
+        if self.demo {
+            return (
+                Box::new(crate::demo::DemoBackend::default()),
+                BackendInfo::Demo,
+            );
+        }
+        let mut be = resona_wasapi::win::WasapiBackend::new(resona_wasapi::WasapiConfig {
+            capture_id,
+            ..Default::default()
+        });
+        let ctl = self.ctl.clone();
+        be.on_idle(move |idle| ctl.set_idle(idle));
+        let shared = be.shared();
+        (Box::new(be), BackendInfo::Wasapi(shared))
+    }
+
+    #[cfg(not(windows))]
+    fn make_backend(
+        &self,
+        _capture_id: Option<String>,
+    ) -> (Box<dyn AudioBackend + Send>, BackendInfo) {
+        (
+            Box::new(crate::demo::DemoBackend::default()),
+            BackendInfo::Demo,
+        )
+    }
+
+    /// Stop the audio thread and get the engine back.
+    fn halt(&self) {
+        let r = self.running.lock().unwrap().take();
+        if let Some(r) = r {
+            r.stop.store(true, Ordering::Release);
+            match r.thread.join() {
+                Ok((tapped, res)) => {
+                    if let Err(e) = res {
+                        *self.last_error.lock().unwrap() = Some(format!("{e:#}"));
+                    }
+                    *self.parked.lock().unwrap() = Some(tapped);
+                }
+                Err(_) => log::error!("audio thread panicked"),
+            }
+        }
+    }
+
+    /// Re-open the devices (new microphone chosen, or retry after an error).
+    pub fn restart(&self, capture_id: Option<String>) {
+        self.halt();
+        *self.last_error.lock().unwrap() = None;
+        self.launch(capture_id);
+    }
+
+    /// If the audio thread ended on its own (device error), collect the engine and the error.
+    fn reap(&self) {
+        let finished = self
+            .running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|r| r.thread.is_finished())
+            .unwrap_or(false);
+        if finished {
+            self.halt();
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.tap_stop.store(true, Ordering::Release);
+        if let Some(t) = self.tap_thread.lock().unwrap().take() {
+            let _ = t.join();
+        }
+        self.halt();
+    }
+
+    // ---- metering & status ----
+
+    /// Drain engine meter frames and return one UI frame (call at ~30 Hz).
+    pub fn poll_meters(&self) -> Option<UiMeters> {
+        let mut g = self.meters.lock().unwrap();
+        let (rx, agg) = &mut *g;
+        while let Ok(f) = rx.pop() {
+            agg.push(&f);
+        }
+        self.ctl.housekeeping();
+        agg.take()
+    }
+
+    pub fn set_ssid(&self, ssid: Option<String>) {
+        *self.ssid.lock().unwrap() = ssid;
+    }
+
+    pub fn status(&self) -> HostStatus {
+        self.reap();
+        let st = self.ctl.status();
+        let run = self.running.lock().unwrap();
+        let tap = self.tap.lock().unwrap();
+        let nan = |v: f32| if v.is_finite() { Some(v) } else { None };
+        let mut s = HostStatus {
+            running: run.is_some(),
+            backend: if self.demo {
+                "demo".into()
+            } else {
+                "wasapi".into()
+            },
+            error: self.last_error.lock().unwrap().clone(),
+            vb_cable_missing: false,
+            capture_name: "Demo microphone".into(),
+            render_name: "Demo output".into(),
+            idle: st.idle,
+            live_in: Vec::new(),
+            cpu_load: st.cpu_load,
+            latency_ms: st.latency_ms,
+            io_latency_ms: 0.0,
+            late_blocks: st.late_blocks,
+            blocks: st.blocks,
+            manual_mute: st.manual_mute,
+            calibration: st.calibration,
+            calib_floor_db: nan(st.calib_floor_db),
+            calib_suggested_trim_db: if st.calibration == CalibrationPhase::Done {
+                nan(st.calib_suggested_trim_db)
+            } else {
+                None
+            },
+            calib_talker_db: nan(st.calib_talker_db),
+            ml_decision: st.ml_decision,
+            denoiser: st.denoiser,
+            rebuilding: self.ctl.is_rebuilding(),
+            ssid: self.ssid.lock().unwrap().clone(),
+            recording: tap.rec,
+            monitor: tap.monitor,
+        };
+        if let Some(r) = run.as_ref() {
+            match &r.info {
+                BackendInfo::Demo => {
+                    s.live_in = vec![LiveSession {
+                        pid: 0,
+                        app: "Demo".into(),
+                        active: true,
+                    }];
+                    s.io_latency_ms = 10.0;
+                }
+                #[cfg(windows)]
+                BackendInfo::Wasapi(sh) => {
+                    s.vb_cable_missing = sh.vb_cable_missing.load(Ordering::Relaxed);
+                    s.capture_name = sh.capture_name.lock().unwrap().clone();
+                    s.render_name = sh.render_name.lock().unwrap().clone();
+                    s.live_in = sh.live_in.lock().unwrap().clone();
+                    s.io_latency_ms = (sh.device_latency_us.load(Ordering::Relaxed)
+                        + sh.buffer_latency_us.load(Ordering::Relaxed))
+                        as f32
+                        / 1000.0;
+                }
+            }
+        }
+        s
+    }
+
+    pub fn latency(&self) -> LatencyReport {
+        self.ctl.latency_report()
+    }
+
+    pub fn devices(&self) -> Vec<Endpoint> {
+        #[cfg(windows)]
+        if !self.demo {
+            return resona_wasapi::win::capture_endpoints().unwrap_or_default();
+        }
+        vec![Endpoint {
+            id: "demo".into(),
+            name: "Demo microphone".into(),
+            is_default: true,
+            is_headphones: false,
+        }]
+    }
+
+    pub fn render_devices(&self) -> Vec<Endpoint> {
+        #[cfg(windows)]
+        if !self.demo {
+            return resona_wasapi::win::render_endpoints().unwrap_or_default();
+        }
+        Vec::new()
+    }
+
+    // ---- record / playback / monitor ----
+
+    fn spawn_tap_worker(self: &Arc<Self>, mut rx: rtrb::Consumer<f32>) {
+        let tap = self.tap.clone();
+        let on = self.tap_on.clone();
+        let stop = self.tap_stop.clone();
+        let demo = self.demo;
+        let t = std::thread::Builder::new()
+            .name("resona-tap".into())
+            .spawn(move || {
+                let mut scratch: Vec<f32> = Vec::with_capacity(48_000);
+                while !stop.load(Ordering::Acquire) {
+                    std::thread::sleep(Duration::from_millis(10));
+                    let mut g = tap.lock().unwrap();
+                    let c = &mut *g;
+                    let n = rx.slots() & !1;
+                    if let Ok(chunk) = rx.read_chunk(n) {
+                        let (a, b) = chunk.as_slices();
+                        scratch.clear();
+                        scratch.extend_from_slice(a);
+                        scratch.extend_from_slice(b);
+                        chunk.commit_all();
+                        for pair in scratch.chunks_exact(2) {
+                            if c.rec == RecordingState::Recording {
+                                c.before.push(pair[0]);
+                                c.after.push(pair[1]);
+                            }
+                            if c.monitor {
+                                if let Some(p) = c.player.as_mut() {
+                                    let _ = p.tx.push(pair[1]);
+                                }
+                            }
+                        }
+                    }
+                    if c.rec == RecordingState::Recording && c.after.len() >= RECORD_SAMPLES {
+                        c.before.truncate(RECORD_SAMPLES);
+                        c.after.truncate(RECORD_SAMPLES);
+                        c.rec = RecordingState::Ready;
+                    }
+                    if let Some((after, pos)) = c.play {
+                        let src = if after { &c.after } else { &c.before };
+                        if c.player.is_none() {
+                            c.player = Some(Player::open(demo));
+                        }
+                        let p = c.player.as_mut().unwrap();
+                        let take = p.tx.slots().min(src.len().saturating_sub(pos));
+                        for &v in &src[pos..pos + take] {
+                            let _ = p.tx.push(v);
+                        }
+                        let pos = pos + take;
+                        if pos >= src.len() && p.drained() {
+                            c.play = None;
+                            c.rec = RecordingState::Ready;
+                        } else {
+                            c.play = Some((after, pos));
+                        }
+                    }
+                    if c.play.is_none() && !c.monitor && c.player.is_some() {
+                        c.player = None;
+                    }
+                    on.store(
+                        c.rec == RecordingState::Recording || c.monitor,
+                        Ordering::Relaxed,
+                    );
+                }
+            })
+            .expect("spawn tap thread");
+        *self.tap_thread.lock().unwrap() = Some(t);
+    }
+
+    pub fn record_start(&self) {
+        let mut c = self.tap.lock().unwrap();
+        c.play = None;
+        c.before = Vec::with_capacity(RECORD_SAMPLES + 960);
+        c.after = Vec::with_capacity(RECORD_SAMPLES + 960);
+        c.rec = RecordingState::Recording;
+        self.tap_on.store(true, Ordering::Relaxed);
+    }
+
+    pub fn playback(&self, after: bool) -> anyhow::Result<()> {
+        let mut c = self.tap.lock().unwrap();
+        anyhow::ensure!(
+            matches!(c.rec, RecordingState::Ready | RecordingState::Playing),
+            "nothing recorded yet"
+        );
+        c.play = Some((after, 0));
+        c.rec = RecordingState::Playing;
+        Ok(())
+    }
+
+    pub fn stop_playback(&self) {
+        let mut c = self.tap.lock().unwrap();
+        if c.play.take().is_some() {
+            c.rec = RecordingState::Ready;
+            if !c.monitor {
+                c.player = None;
+            }
+        }
+    }
+
+    pub fn set_monitor(&self, on: bool) {
+        let mut c = self.tap.lock().unwrap();
+        c.monitor = on;
+        if on && c.player.is_none() {
+            c.player = Some(Player::open(self.demo));
+        }
+        self.tap_on
+            .store(on || c.rec == RecordingState::Recording, Ordering::Relaxed);
+    }
+
+    /// Forget the recording (called when the "Hear yourself" panel closes; docs/PRIVACY.md).
+    pub fn discard_recording(&self) {
+        let mut c = self.tap.lock().unwrap();
+        c.play = None;
+        c.before = Vec::new();
+        c.after = Vec::new();
+        c.rec = RecordingState::Idle;
+        if !c.monitor {
+            c.player = None;
+        }
+        self.tap_on.store(c.monitor, Ordering::Relaxed);
+    }
+
+    pub fn recording_state(&self) -> RecordingState {
+        self.tap.lock().unwrap().rec
+    }
+}
+
+impl Drop for AudioHost {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    fn wait_for(mut f: impl FnMut() -> bool, secs: f64) -> bool {
+        let t = Instant::now();
+        while t.elapsed().as_secs_f64() < secs {
+            if f() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn demo_host_meters_status_restart() {
+        let p = EngineParams {
+            denoiser: DenoiserKind::Off,
+            ..Default::default()
+        }; // no model files needed
+        let host = AudioHost::start(p, BackendChoice::Demo, None).unwrap();
+        assert!(wait_for(
+            || host
+                .poll_meters()
+                .map(|m| m.in_rms_db > -60.0)
+                .unwrap_or(false),
+            5.0
+        ));
+        let s = host.status();
+        assert!(s.running);
+        assert_eq!(s.backend, "demo");
+        assert!(s.latency_ms > 0.0);
+        let b0 = s.blocks;
+        host.restart(None);
+        assert!(
+            wait_for(|| host.status().blocks > b0 + 20, 5.0),
+            "engine keeps running after restart"
+        );
+        host.controller().set_manual_mute(true);
+        assert!(host.status().manual_mute);
+        host.shutdown();
+        assert!(!host.status().running);
+    }
+
+    #[test]
+    fn monitor_and_playback_state_machine() {
+        let p = EngineParams {
+            denoiser: DenoiserKind::Off,
+            ..Default::default()
+        };
+        let host = AudioHost::start(p, BackendChoice::Demo, None).unwrap();
+        assert!(host.playback(true).is_err());
+        host.set_monitor(true);
+        assert!(host.status().monitor);
+        host.set_monitor(false);
+        // Shortened recording: fake a finished take to exercise playback.
+        {
+            let mut c = host.tap.lock().unwrap();
+            c.before = vec![0.1; 4800];
+            c.after = vec![0.2; 4800];
+            c.rec = RecordingState::Ready;
+        }
+        host.playback(true).unwrap();
+        assert_eq!(host.recording_state(), RecordingState::Playing);
+        assert!(wait_for(
+            || host.recording_state() == RecordingState::Ready,
+            3.0
+        ));
+        host.record_start();
+        assert_eq!(host.recording_state(), RecordingState::Recording);
+        assert!(
+            wait_for(|| host.tap.lock().unwrap().after.len() >= 4800, 3.0),
+            "tap delivers samples"
+        );
+        host.discard_recording();
+        assert_eq!(host.recording_state(), RecordingState::Idle);
+        assert!(host.tap.lock().unwrap().after.is_empty());
+    }
+}
