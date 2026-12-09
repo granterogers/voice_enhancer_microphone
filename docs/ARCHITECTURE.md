@@ -55,7 +55,9 @@ time-aligned global A/B bypass.
 How the audio thread stays allocation-free:
 
 * Parameters: `ArcSwap<EngineParams>` + a generation counter; the audio thread copies the
-  (`Copy`) struct when the generation changes.
+  (`Copy`) struct when the generation changes. Every backend calls
+  `BlockProcessor::prepare_thread` before its loop so `arc_swap`'s one-off per-thread node is
+  allocated then, not on the first parameter change mid-call.
 * Meters: an `rtrb` SPSC ring of `MeterFrame` (Copy) → UI.
 * ML model swaps (preset changes DFN3-LL ↔ DFN3 ↔ RNNoise): built on the UI side, passed through
   an `rtrb` ring, cross-faded in, and the old model is returned through a "graveyard" ring and
