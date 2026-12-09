@@ -1,0 +1,639 @@
+//! `resona-cli eval`: quality and behaviour metrics against ground truth (§7.3).
+
+use crate::fixtures::{Manifest, FS};
+use crate::metrics::*;
+use crate::wav;
+use resona_ai::bench::Timing;
+use resona_dsp::biquad::Highpass3;
+use resona_dsp::gate::GateState;
+use resona_engine::offline::{measure_latency, OfflineSession};
+use resona_engine::EngineParams;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::time::Instant;
+
+#[derive(Serialize, Debug, Clone)]
+pub struct MixResult {
+    pub scene: String,
+    pub snr_db: f32,
+    pub si_sdr_noisy: f64,
+    pub si_sdr_processed: f64,
+    pub si_sdr_improvement: f64,
+    pub snr_noisy: f64,
+    pub snr_processed: f64,
+    pub onsets_ok: usize,
+    pub onsets_total: usize,
+    pub worst_onset_deficit_db: f64,
+    /// Same metric against the clean reference (includes what the denoiser removes).
+    pub worst_onset_vs_clean_db: f64,
+    pub silence_rms_db: f64,
+    pub muted_rms_db: f64,
+    pub muted_regions: usize,
+    pub loudness_lufs: f64,
+    pub chatter_per_10s: f64,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct ChatterResult {
+    pub scene: String,
+    pub openings: u64,
+    pub seconds: f64,
+    pub per_10s: f64,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct Check {
+    pub name: String,
+    pub value: f64,
+    pub threshold: String,
+    pub pass: bool,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct EvalReport {
+    pub version: String,
+    pub speech_source: String,
+    pub denoiser: String,
+    pub presets: String,
+    pub mixes: Vec<MixResult>,
+    pub chatter: Vec<ChatterResult>,
+    pub latency_measured_ms: f64,
+    pub latency_reported_ms: f64,
+    /// Whole block with DeepFilterNet computed inline (offline, unpaced): worst case.
+    pub block_timing: Timing,
+    /// Audio-thread block time in the product configuration (ML on the worker), paced in real time.
+    pub audio_thread_timing: Timing,
+    /// ML results that missed their block in the paced real-time run.
+    pub late_blocks: u64,
+    pub realtime_blocks: u64,
+    pub realtime_factor: f64,
+    pub checks: Vec<Check>,
+    pub pass: bool,
+}
+
+/// Committed regression guard (calibrated on the first CI run).
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Baseline {
+    /// Minimum mean SI-SDR improvement (dB) per SNR for DFN3-LL, AI stages only.
+    pub si_sdr_improvement_min_db: Vec<(f32, f64)>,
+    pub note: String,
+}
+
+fn ai_only(mut p: EngineParams) -> EngineParams {
+    p.eq.mud_enabled = false;
+    p.eq.boxy_enabled = false;
+    p.eq.warmth_enabled = false;
+    p.eq.presence_enabled = false;
+    p.eq.air_enabled = false;
+    p.deesser_enabled = false;
+    p.comp.enabled = false;
+    p.sat_enabled = false;
+    p.leveler_enabled = false;
+    p.limiter_enabled = false;
+    p
+}
+
+fn region(x: &[f32], a: f64, b: f64) -> &[f32] {
+    let a = ((a * FS as f64) as usize).min(x.len());
+    let b = ((b * FS as f64) as usize).min(x.len()).max(a);
+    &x[a..b]
+}
+
+/// The output floor in a non-speech region: median RMS of 50 ms windows (dBFS). Transient events
+/// (door slams, clinks) legitimately open the gate by the energy rule; they are scored by the
+/// chatter check, so the floor ignores them.
+fn floor_db(x: &[f32]) -> f64 {
+    let mut v: Vec<f64> = x
+        .chunks(2400)
+        .filter(|c| c.len() >= 1200)
+        .map(rms_db)
+        .collect();
+    if v.is_empty() {
+        return rms_db(x);
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    v[v.len() / 2]
+}
+
+/// Which preset each scene is evaluated with.
+pub enum PresetChoice {
+    /// The preset a user would pick for the scene (Café for café, Quiet room otherwise).
+    PerScene,
+    /// One preset for every scene.
+    All(EngineParams),
+}
+
+impl PresetChoice {
+    fn for_scene(&self, scene: &str) -> EngineParams {
+        match self {
+            PresetChoice::All(p) => *p,
+            PresetChoice::PerScene => {
+                let id = if scene == "cafe" {
+                    "cafe"
+                } else {
+                    resona_engine::params::default_preset_id()
+                };
+                resona_engine::builtin_presets()
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.params)
+                    .unwrap_or_default()
+            }
+        }
+    }
+    pub fn label(&self) -> String {
+        match self {
+            PresetChoice::PerScene => "per scene (café → Café, others → Quiet room)".into(),
+            PresetChoice::All(_) => "custom (all scenes)".into(),
+        }
+    }
+}
+
+pub fn run(
+    dir: &Path,
+    choice: &PresetChoice,
+    baseline: Option<&Baseline>,
+    timing_secs: f64,
+    only: Option<&str>,
+) -> anyhow::Result<EvalReport> {
+    let params = choice.for_scene("office");
+    let man: Manifest = serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json"))?)?;
+    let clean = wav::read_48k_mono(&dir.join(&man.clean))?;
+    let mut hp = Highpass3::new(params.hp_hz, FS);
+    let mut reference = clean.clone();
+    hp.process(&mut reference);
+    // Input trim as the Calibrate flow's speech step would suggest (speech toward −20 dBFS RMS),
+    // like a user who ran Calibrate; the leveler then only has to cover ±6 dB.
+    let mut params = params;
+    let speech: Vec<f32> = man
+        .utterances
+        .iter()
+        .flat_map(|u| region(&clean, u.onset_s, u.offset_s).iter().copied())
+        .collect();
+    params.input_trim_db = (-20.0 - rms_db(&speech) as f32).clamp(-12.0, 12.0);
+    eprintln!(
+        "input trim {:+.1} dB (speech {:.1} dBFS RMS)",
+        params.input_trim_db,
+        rms_db(&speech)
+    );
+    let mut results = Vec::new();
+    let mut timing_input: Option<Vec<f32>> = None;
+    for m in &man.mixes {
+        if let Some(o) = only {
+            if !format!("{}_{}", m.scene, m.snr_db as i32).contains(o) {
+                continue;
+            }
+        }
+        let params = EngineParams {
+            input_trim_db: params.input_trim_db,
+            ..choice.for_scene(&m.scene)
+        };
+        let gp = params.gate.clamped();
+        let mix = wav::read_48k_mono(&dir.join(&m.file))?;
+        let noise: Vec<f32> = mix.iter().zip(&clean).map(|(a, b)| a - b).collect();
+        let first_onset = man.utterances.first().map(|u| u.onset_s).unwrap_or(1.0);
+        let calib = &noise[..((first_onset.min(1.4)) * FS as f64) as usize];
+        // Calibrate's speech step: the first 3 s of the first utterance, in the noisy room.
+        let cal_speech = region(&mix, first_onset, first_onset + 3.0).to_vec();
+        // AI stages only → SI-SDR against the high-passed clean reference.
+        let mut s = OfflineSession::new(ai_only(params), true)?;
+        s.calibrate_with_speech(calib, &cal_speech);
+        let (ai, _) = s.process(&mix);
+        // Full chain → behaviour metrics.
+        let mut s = OfflineSession::new(params, true)?;
+        s.calibrate_with_speech(calib, &cal_speech);
+        let (full, states) = s.process(&mix);
+        // Full chain with the gate off → isolates what the gate itself clips.
+        let mut ng = params;
+        ng.gate.enabled = false;
+        let mut s = OfflineSession::new(ng, true)?;
+        s.calibrate_with_speech(calib, &cal_speech);
+        let (nogate, _) = s.process(&mix);
+        if m.scene == "cafe" && m.snr_db == 10.0 {
+            timing_input = Some(mix.clone());
+        }
+        // Onsets: early-energy ratio (first 30 ms vs 30–300 ms), gated output vs the same chain
+        // with the gate off (gate clipping), and vs the clean reference (informational).
+        let mut ok = 0;
+        let mut worst = f64::MIN;
+        let mut worst_clean = f64::MIN;
+        for u in &man.utterances {
+            // An absolute floor of −60 dBFS keeps inaudible differences (DFN already removed the
+            // onset; the gate ducks it a further 30 dB) from counting as clipping.
+            let r = |x: &[f32]| {
+                let floor = 1e-6 * 0.03 * FS as f64;
+                let e1 = energy(region(x, u.onset_s, u.onset_s + 0.03));
+                let e2 = energy(region(x, u.onset_s + 0.03, u.onset_s + 0.3)) / 9.0;
+                // Onset content more than 25 dB below the word that follows is inaudible next to
+                // it; clamp so ducking such residue isn't scored as a clipped syllable.
+                (10.0 * ((e1 + floor) / (e2 + floor)).log10()).max(-25.0)
+            };
+            let deficit = r(&nogate) - r(&full);
+            if std::env::var_os("RESONA_EVAL_VERBOSE").is_some() {
+                eprintln!("    onset {:6.2}s: gate-off {:+6.1} gated {:+6.1} clean {:+6.1} → deficit {:+5.1}", u.onset_s, r(&nogate), r(&full), r(&reference), deficit);
+            }
+            worst = worst.max(deficit);
+            worst_clean = worst_clean.max(r(&reference) - r(&full));
+            if deficit <= 3.0 {
+                ok += 1;
+            }
+        }
+        // Silence floor: after hold + release, before the next onset (minus pre-roll).
+        let mut silence: f64 = -200.0;
+        let mut muted: f64 = -200.0;
+        let mut muted_regions = 0;
+        for w in man.utterances.windows(2) {
+            let start = w[0].offset_s + (gp.hold_ms + gp.release_ms) as f64 * 1e-3 + 0.35;
+            let end = w[1].onset_s - gp.lookahead_ms as f64 * 1e-3 - 0.05;
+            if end - start > 0.1 {
+                silence = silence.max(floor_db(region(&full, start, end)));
+            }
+            let mstart = w[0].offset_s + gp.mute_after_ms as f64 * 1e-3 + 0.2 + 0.8;
+            if end - mstart > 0.2 {
+                muted = muted.max(floor_db(region(&full, mstart, end)));
+                muted_regions += 1;
+            }
+        }
+        // Chatter in noise-only regions of the mix (≥ 0.5 s away from any utterance).
+        let block_s = 480.0 / FS as f64;
+        let near_speech = |t: f64| {
+            man.utterances
+                .iter()
+                .any(|u| t > u.onset_s - 0.5 && t < u.offset_s + 0.5 + gp.hold_ms as f64 * 1e-3)
+        };
+        let mut openings = 0u64;
+        let mut quiet_s = 0.0;
+        for (i, w) in states.windows(2).enumerate() {
+            let t = (i + 1) as f64 * block_s;
+            if near_speech(t) {
+                continue;
+            }
+            quiet_s += block_s;
+            if !w[0].is_open() && w[1] == GateState::Open {
+                openings += 1;
+            }
+        }
+        let mask: Vec<bool> = (0..full.len().div_ceil(4800))
+            .map(|k| {
+                let t = (k as f64 + 0.5) * 0.1;
+                man.utterances
+                    .iter()
+                    .any(|u| t >= u.onset_s && t <= u.offset_s)
+            })
+            .collect();
+        let r = MixResult {
+            scene: m.scene.clone(),
+            snr_db: m.snr_db,
+            si_sdr_noisy: si_sdr(&mix, &reference),
+            si_sdr_processed: si_sdr(&ai, &reference),
+            si_sdr_improvement: si_sdr(&ai, &reference) - si_sdr(&mix, &reference),
+            snr_noisy: snr(&mix, &reference),
+            snr_processed: {
+                // Level-matched SNR (the AI path has unity gain on speech).
+                snr(&ai, &reference)
+            },
+            onsets_ok: ok,
+            onsets_total: man.utterances.len(),
+            worst_onset_deficit_db: worst,
+            worst_onset_vs_clean_db: worst_clean,
+            silence_rms_db: silence,
+            muted_rms_db: muted,
+            muted_regions,
+            loudness_lufs: short_term_lufs(&full, &mask),
+            chatter_per_10s: if quiet_s > 0.0 {
+                openings as f64 / quiet_s * 10.0
+            } else {
+                0.0
+            },
+        };
+        eprintln!(
+            "{:>6} {:>3} dB: SI-SDR {:+6.2} → {:+6.2} ({:+5.2}), onsets {}/{} (worst {:+.1} dB, vs clean {:+.1}), silence {:.1} dBFS, muted {:.1} dBFS, {:.1} LUFS, chatter {:.2}/10 s",
+            r.scene, r.snr_db, r.si_sdr_noisy, r.si_sdr_processed, r.si_sdr_improvement, r.onsets_ok, r.onsets_total,
+            r.worst_onset_deficit_db, r.worst_onset_vs_clean_db, r.silence_rms_db, r.muted_rms_db, r.loudness_lufs, r.chatter_per_10s
+        );
+        results.push(r);
+    }
+    // Chatter on pure noise (Calibrate first, like a user would).
+    let mut chatter = Vec::new();
+    for n in &man.noise_only {
+        if only.is_some_and(|o| !o.contains(&n.scene)) {
+            continue;
+        }
+        let noise = wav::read_48k_mono(&dir.join(&n.file))?;
+        let params = EngineParams {
+            input_trim_db: params.input_trim_db,
+            ..choice.for_scene(&n.scene)
+        };
+        let mut s = OfflineSession::new(params, true)?;
+        // Calibrate like a user would: 3 s silent, then 3 s speaking in the same room.
+        let u0 = man.utterances.first().map(|u| u.onset_s).unwrap_or(1.0);
+        let cal_speech: Vec<f32> = region(&clean, u0, u0 + 3.0)
+            .iter()
+            .zip(&noise[(3.0 * FS) as usize..])
+            .map(|(a, b)| a + b)
+            .collect();
+        s.calibrate_with_speech(&noise[..(3.0 * FS) as usize], &cal_speech);
+        let before = s.engine.gate_openings();
+        let (_, _) = s.process(&noise);
+        let openings = s.engine.gate_openings() - before;
+        let seconds = noise.len() as f64 / FS as f64;
+        let c = ChatterResult {
+            scene: n.scene.clone(),
+            openings,
+            seconds,
+            per_10s: openings as f64 / seconds * 10.0,
+        };
+        eprintln!(
+            "chatter {:>6}: {} openings in {:.0} s ({:.2}/10 s)",
+            c.scene, c.openings, c.seconds, c.per_10s
+        );
+        chatter.push(c);
+    }
+    // Latency.
+    let (measured, reported) = measure_latency(params)?;
+    // Block timing on the café 10 dB mix (all compute inline, worst case).
+    let input = timing_input.unwrap_or_else(|| clean.clone());
+    let mut s = OfflineSession::new(params, true)?;
+    let blocks = ((timing_secs * FS as f64) as usize / 480)
+        .min(input.len() / 480)
+        .max(1);
+    let mut times = Vec::with_capacity(blocks);
+    let mut out = [0.0f32; 480];
+    let t_all = Instant::now();
+    let mut done = 0;
+    while done < blocks {
+        for b in 0..(input.len() / 480) {
+            if done >= blocks {
+                break;
+            }
+            let t = Instant::now();
+            s.engine
+                .process_block(&input[b * 480..(b + 1) * 480], &mut out);
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+            done += 1;
+        }
+    }
+    let rtf = t_all.elapsed().as_secs_f64() / (blocks as f64 * 0.01);
+    let timing = Timing::from_samples(times);
+    let (audio_thread_timing, late_blocks, realtime_blocks) =
+        paced_run(params, &input, timing_secs)?;
+
+    // Checks.
+    let mut checks = Vec::new();
+    let mut add = |name: String, value: f64, threshold: String, pass: bool| {
+        checks.push(Check {
+            name,
+            value,
+            threshold,
+            pass,
+        })
+    };
+    for snr_db in [0.0f32, 5.0, 10.0] {
+        let v: Vec<f64> = results
+            .iter()
+            .filter(|r| r.snr_db == snr_db)
+            .map(|r| r.si_sdr_improvement)
+            .collect();
+        let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+        let min_req = baseline
+            .and_then(|b| {
+                b.si_sdr_improvement_min_db
+                    .iter()
+                    .find(|(s, _)| *s == snr_db)
+                    .map(|(_, v)| *v)
+            })
+            .unwrap_or(0.0);
+        add(
+            format!("SI-SDR improvement @ {snr_db} dB SNR (mean)"),
+            mean,
+            format!("≥ {min_req:.2} dB"),
+            mean >= min_req && mean > 0.0,
+        );
+    }
+    // Gate behaviour is judged where the background isn't competing speech louder than the brief's
+    // "babble at −15 dB": office/street at SNR ≥ 10 dB, café at ≥ 20 dB, plus every scene's
+    // noise-only file. Everything is reported; see docs/DECISIONS.md.
+    let in_scope = |r: &MixResult| r.snr_db >= if r.scene == "cafe" { 20.0 } else { 10.0 };
+    let scoped = || results.iter().filter(|r| in_scope(r));
+    let onset_fail: usize = scoped().map(|r| r.onsets_total - r.onsets_ok).sum();
+    let onset_total: usize = scoped().map(|r| r.onsets_total).sum();
+    add(
+        "Onset preservation vs gate-off, in scope (first 30 ms ≥ −3 dB)".into(),
+        (onset_total - onset_fail) as f64,
+        format!("= {onset_total}"),
+        onset_fail == 0,
+    );
+    let worst_sil = scoped().map(|r| r.silence_rms_db).fold(f64::MIN, f64::max);
+    add(
+        "Silence floor, ducked, in scope (max dBFS)".into(),
+        worst_sil,
+        "≤ −60 dBFS".into(),
+        worst_sil <= -60.0,
+    );
+    let worst_mute = scoped()
+        .filter(|r| r.muted_regions > 0)
+        .map(|r| r.muted_rms_db)
+        .fold(f64::MIN, f64::max);
+    add(
+        "Silence floor, fully muted, in scope (max dBFS)".into(),
+        worst_mute,
+        "≤ −90 dBFS".into(),
+        worst_mute <= -90.0,
+    );
+    let worst_chat = chatter
+        .iter()
+        .map(|c| c.per_10s)
+        .chain(scoped().map(|r| r.chatter_per_10s))
+        .fold(0.0, f64::max);
+    add(
+        "Gate chatter, noise-only files + in-scope mixes (max per 10 s)".into(),
+        worst_chat,
+        "≤ 1".into(),
+        worst_chat <= 1.0,
+    );
+    for snr_db in [20.0f32, 10.0] {
+        for r in results.iter().filter(|r| r.snr_db == snr_db) {
+            add(
+                format!("Loudness {} @ {} dB SNR", r.scene, snr_db),
+                r.loudness_lufs,
+                "−18 ± 2 LUFS".into(),
+                (r.loudness_lufs + 18.0).abs() <= 2.0,
+            );
+        }
+    }
+    let lm = measured as f64 / 48.0;
+    let lr = reported as f64 / 48.0;
+    add(
+        "In-engine latency (measured, ms)".into(),
+        lm,
+        "≤ 35 ms".into(),
+        lm <= 35.0,
+    );
+    add(
+        "Latency readout error (ms)".into(),
+        (lm - lr).abs(),
+        "≤ 1 ms".into(),
+        (lm - lr).abs() <= 1.0,
+    );
+    add(
+        "Audio-thread block time p99, ML on worker (ms)".into(),
+        audio_thread_timing.p99_ms,
+        "< 5 ms".into(),
+        audio_thread_timing.p99_ms < 5.0,
+    );
+    add(
+        "Block time p99 incl. DFN inline (ms)".into(),
+        timing.p99_ms,
+        "< 10 ms (block deadline)".into(),
+        timing.p99_ms < 10.0,
+    );
+    let late_pct = late_blocks as f64 / realtime_blocks.max(1) as f64 * 100.0;
+    add(
+        "Late ML blocks in a real-time run (%)".into(),
+        late_pct,
+        "≤ 0.5 %".into(),
+        late_pct <= 0.5,
+    );
+    let pass = checks.iter().all(|c| c.pass);
+    Ok(EvalReport {
+        version: env!("CARGO_PKG_VERSION").into(),
+        speech_source: man.speech_source.clone(),
+        denoiser: params.denoiser.label().into(),
+        presets: choice.label(),
+        mixes: results,
+        chatter,
+        latency_measured_ms: lm,
+        latency_reported_ms: lr,
+        block_timing: timing,
+        audio_thread_timing,
+        late_blocks,
+        realtime_blocks,
+        realtime_factor: rtf,
+        checks,
+        pass,
+    })
+}
+
+/// Run the engine as the app does (ML on the worker thread) with blocks paced at 10 ms, timing only
+/// the audio-thread call. Returns (timing, late ML blocks, blocks).
+fn paced_run(params: EngineParams, input: &[f32], secs: f64) -> anyhow::Result<(Timing, u64, u64)> {
+    use resona_engine::{create, MlMode};
+    let (mut engine, _controller) = create(params, MlMode::Worker, true)?;
+    let blocks = ((secs * FS as f64) as usize / 480).max(1);
+    let n_in = (input.len() / 480).max(1);
+    let mut out = [0.0f32; 480];
+    let mut blk = [0.0f32; 480];
+    let mut times = Vec::with_capacity(blocks);
+    let period = std::time::Duration::from_millis(10);
+    let start = Instant::now();
+    for b in 0..blocks {
+        let deadline = start + period * b as u32;
+        // Sleep most of the way, then spin for an accurate period.
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let left = deadline - now;
+            if left > std::time::Duration::from_micros(1500) {
+                std::thread::sleep(left - std::time::Duration::from_millis(1));
+            } else {
+                std::hint::spin_loop();
+            }
+        }
+        let k = b % n_in;
+        for (j, v) in blk.iter_mut().enumerate() {
+            *v = input.get(k * 480 + j).copied().unwrap_or(0.0);
+        }
+        let t = Instant::now();
+        engine.process_block(&blk, &mut out);
+        times.push(t.elapsed().as_secs_f64() * 1e3);
+    }
+    // Skip the first second (worker warm-up) in the statistics.
+    let skip = times.len().min(100);
+    Ok((
+        Timing::from_samples(times.split_off(skip)),
+        engine.late_blocks(),
+        blocks as u64,
+    ))
+}
+
+/// Markdown summary for the CI job summary and the release.
+pub fn markdown(r: &EvalReport) -> String {
+    let mut s = String::new();
+    s += &format!(
+        "## Resona eval — {} ({})\n\n**{}** · presets: {} · speech: {}\n\n\
+         * In-engine latency **{:.1} ms** (readout {:.1} ms)\n\
+         * Audio-thread block time (ML on worker): p50 {:.3} / p99 **{:.3}** / max {:.3} ms · late ML blocks {} of {}\n\
+         * Whole block with DFN inline: p50 {:.2} / p99 {:.2} / max {:.2} ms · real-time factor {:.3}\n\n",
+        r.version,
+        r.denoiser,
+        if r.pass { "PASS ✅" } else { "FAIL ❌" },
+        r.presets,
+        r.speech_source,
+        r.latency_measured_ms,
+        r.latency_reported_ms,
+        r.audio_thread_timing.p50_ms,
+        r.audio_thread_timing.p99_ms,
+        r.audio_thread_timing.max_ms,
+        r.late_blocks,
+        r.realtime_blocks,
+        r.block_timing.p50_ms,
+        r.block_timing.p99_ms,
+        r.block_timing.max_ms,
+        r.realtime_factor
+    );
+    s += "| Scene | SNR | SI-SDR in | SI-SDR out | Δ SI-SDR | Onsets | Worst onset | Silence | Muted | Loudness | Chatter/10 s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
+    for m in &r.mixes {
+        s += &format!(
+            "| {} | {} dB | {:+.2} | {:+.2} | **{:+.2}** | {}/{} | {:+.1} dB | {:.1} dBFS | {} | {:.1} LUFS | {:.2} |\n",
+            m.scene,
+            m.snr_db,
+            m.si_sdr_noisy,
+            m.si_sdr_processed,
+            m.si_sdr_improvement,
+            m.onsets_ok,
+            m.onsets_total,
+            m.worst_onset_deficit_db,
+            m.silence_rms_db,
+            if m.muted_regions > 0 { format!("{:.1} dBFS", m.muted_rms_db) } else { "–".into() },
+            m.loudness_lufs,
+            m.chatter_per_10s
+        );
+    }
+    s += "\n| Check | Value | Threshold | Result |\n|---|---:|---|---|\n";
+    for c in &r.checks {
+        s += &format!(
+            "| {} | {:.2} | {} | {} |\n",
+            c.name,
+            c.value,
+            c.threshold,
+            if c.pass { "✅" } else { "❌" }
+        );
+    }
+    s
+}
+
+/// Derive a baseline from a report (mean improvement per SNR minus a safety margin).
+pub fn baseline_from(r: &EvalReport, margin_db: f64) -> Baseline {
+    let mut v = Vec::new();
+    for snr_db in [0.0f32, 5.0, 10.0, 20.0] {
+        let xs: Vec<f64> = r
+            .mixes
+            .iter()
+            .filter(|m| m.snr_db == snr_db)
+            .map(|m| m.si_sdr_improvement)
+            .collect();
+        if !xs.is_empty() {
+            let mean = xs.iter().sum::<f64>() / xs.len() as f64;
+            v.push((snr_db, ((mean - margin_db) * 100.0).round() / 100.0));
+        }
+    }
+    Baseline {
+        si_sdr_improvement_min_db: v,
+        note: format!(
+            "Calibrated from a {} run ({}), minus {margin_db} dB margin.",
+            r.denoiser, r.speech_source
+        ),
+    }
+}

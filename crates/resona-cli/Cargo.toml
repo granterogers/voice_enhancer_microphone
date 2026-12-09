@@ -1,5 +1,33 @@
 [package]
 name = "resona-cli"
+description = "Resona offline tool: process WAV files, generate fixtures, evaluate quality, benchmark, render demos"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[[bin]]
+name = "resona-cli"
+path = "src/main.rs"
+
+[features]
+embed-models = ["resona-ai/embed-models"]
+
+[dependencies]
+resona-dsp = { workspace = true }
+resona-ai = { workspace = true }
+resona-engine = { workspace = true }
+resona-wasapi = { workspace = true }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+hound = { workspace = true }
+clap = { workspace = true }
+ebur128 = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "block"
+harness = false

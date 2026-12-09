@@ -305,6 +305,8 @@ pub fn builtin_presets() -> Vec<Preset> {
                 p.gate.open_margin_db = 12.0;
                 p.gate.vad_open = 0.6;
                 p.gate.vad_stay = 0.45;
+                // Background voices are the noise here: ignore anything well below the user.
+                p.gate.talker_rel_db = 16.0;
                 p.eq.boxy_enabled = true;
             },
         ),
@@ -317,6 +319,7 @@ pub fn builtin_presets() -> Vec<Preset> {
                 p.gate.open_margin_db = 12.0;
                 p.gate.vad_open = 0.55;
                 p.gate.hold_ms = 350.0;
+                p.gate.talker_rel_db = 18.0;
             },
         ),
         preset(

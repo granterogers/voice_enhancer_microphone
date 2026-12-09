@@ -1,5 +1,32 @@
 [package]
 name = "resona-wasapi"
+description = "Windows WASAPI backend for the Resona engine (capture → engine → VB-CABLE)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
+
+[dependencies]
+resona-engine = { path = "../resona-engine" }
+resona-dsp = { path = "../resona-dsp" }
+anyhow.workspace = true
+log.workspace = true
+serde.workspace = true
+rtrb.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.61"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Devices_Properties",
+  "Win32_Media_Audio",
+  "Win32_Security",
+  "Win32_Media_KernelStreaming",
+  "Win32_Media_Multimedia",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
+] }

@@ -251,6 +251,28 @@ impl StreamAdapter {
         self.ctl.reset();
     }
 
+    /// Build the input converter for a capture rate. Allocates: call off the audio thread and pass
+    /// the result to [`swap_capture`](Self::swap_capture).
+    pub fn prepare_capture_conv(rate: u32) -> Option<Sinc> {
+        (rate != 48_000).then(|| Sinc::new(rate as f64, SAMPLE_RATE as f64, CHUNK * 2))
+    }
+
+    /// Real-time-safe version of [`capture_restored`](Self::capture_restored): installs a converter
+    /// prepared off the audio thread and hands back the old one, to be dropped elsewhere.
+    pub fn swap_capture(&mut self, f: StreamFormat, conv: Option<Sinc>) -> Option<Sinc> {
+        self.cap = StreamFormat {
+            rate: f.rate.max(1),
+            channels: f.channels.max(1),
+        };
+        let old = std::mem::replace(&mut self.in_conv, conv);
+        self.acc_n = 0;
+        self.capture_live = true;
+        self.primed = false;
+        self.ring.clear();
+        self.ctl.reset();
+        old
+    }
+
     fn fill48(&self) -> f64 {
         self.ring.len as f64 * SAMPLE_RATE as f64 / self.ren.rate as f64
     }
