@@ -30,6 +30,10 @@ What's done is in the README. These are the next steps, in priority order.
 - **Auto-update** through Tauri's updater with signed manifests (the check exists; installing is
   manual today).
 - **Localisation.** The UI copy is centralised; add a string table.
+- **tract 0.22+** — drops the build-time `time` advisory exception; re-run the eval to confirm
+  identical output.
+- **Bump Tauri/`plist`** once a release moves past `quick-xml` 0.38 (RUSTSEC-2026-0194/0195), then
+  enforce advisories for the desktop app too.
 - **Light theme and Windows high-contrast (forced-colors) styling.**
 - **macOS** (CoreAudio backend + BlackHole). The engine and host are portable; only the backend
   is Windows-specific.

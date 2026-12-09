@@ -5,6 +5,12 @@ all-features = false
 [advisories]
 version = 2
 yanked = "warn"
+ignore = [
+  # `time` < 0.3.47 reaches us only as a build-script dependency: tract-linalg 0.21.x pins
+  # liquid =0.26.8 (which caps time < 0.3.42) to render its own kernel templates at compile time.
+  # No untrusted input is parsed and `time` is not linked into Resona. Drop with tract 0.22+.
+  { id = "RUSTSEC-2026-0009", reason = "build-time only via tract-linalg's liquid pin; not in the shipped binary" },
+]
 
 [licenses]
 version = 2
