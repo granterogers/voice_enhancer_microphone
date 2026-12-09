@@ -32,14 +32,15 @@ jobs:
         run: cargo fmt --check -p resona-dsp -p resona-ai -p resona-engine -p resona-wasapi -p resona-cli -p resona-host
       - name: clippy
         run: cargo clippy --workspace --exclude deep_filter --all-targets -- -D warnings
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      # Installed binary, not the Docker action: the action's container can't use the toolchain
+      # pinned in rust-toolchain.toml.
+      - uses: taiki-e/install-action@v2
         with:
-          command: check licenses bans sources advisories
+          tool: cargo-deny
+      - name: cargo-deny (engine workspace)
+        run: cargo deny check licenses bans sources advisories
       - name: cargo-deny (desktop app)
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: app/src-tauri/Cargo.toml
-          command: check licenses bans sources
+        run: cargo deny --manifest-path app/src-tauri/Cargo.toml check licenses bans sources
 
   test:
     name: Test (${{ matrix.os }})
