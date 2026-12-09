@@ -24,7 +24,13 @@ struct SlidingMin {
 impl SlidingMin {
     fn new(window: usize) -> Self {
         let cap = window + 2;
-        Self { vals: vec![0.0; cap], idx: vec![0; cap], head: 0, len: 0, window: window as u64 }
+        Self {
+            vals: vec![0.0; cap],
+            idx: vec![0; cap],
+            head: 0,
+            len: 0,
+            window: window as u64,
+        }
     }
     #[inline]
     fn slot(&self, i: usize) -> usize {
@@ -80,7 +86,11 @@ impl Limiter {
             for (k, c) in ph.iter_mut().enumerate() {
                 // tap k multiplies x[t0 + k - HALF + 1]; we evaluate at t0 + frac.
                 let t = (k as f64 - (HALF as f64 - 1.0)) - frac;
-                let sinc = if t.abs() < 1e-9 { 1.0 } else { (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t) };
+                let sinc = if t.abs() < 1e-9 {
+                    1.0
+                } else {
+                    (std::f64::consts::PI * t).sin() / (std::f64::consts::PI * t)
+                };
                 let wpos = (t + HALF as f64) / TAPS as f64; // 0..1
                 let w = 0.42 - 0.5 * (2.0 * std::f64::consts::PI * wpos).cos()
                     + 0.08 * (4.0 * std::f64::consts::PI * wpos).cos();
@@ -142,7 +152,11 @@ impl Limiter {
             self.hist[self.hist_pos] = *x;
             self.hist_pos = (self.hist_pos + 1) % TAPS;
             let tp = self.true_peak();
-            let req1 = if tp > self.ceiling { self.ceiling / tp } else { 1.0 };
+            let req1 = if tp > self.ceiling {
+                self.ceiling / tp
+            } else {
+                1.0
+            };
             // The interval [s, s+1] depends on both endpoints: apply its requirement to both.
             let req = req1.min(self.prev_req);
             self.prev_req = req1;
@@ -220,17 +234,28 @@ mod tests {
         let ceil = db_to_lin(-1.0);
         for f in [100.0f32, 1000.0, 5000.0, 11_025.0, 15_000.0] {
             let mut l = Limiter::new(-1.0, 1.5, 50.0, 48_000.0);
-            let mut b: Vec<f32> =
-                (0..24_000).map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / 48_000.0 + 0.3).sin() * 2.0).collect();
+            let mut b: Vec<f32> = (0..24_000)
+                .map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / 48_000.0 + 0.3).sin() * 2.0)
+                .collect();
             l.process(&mut b);
             let tp = true_peak_4x(&b);
-            assert!(tp <= ceil * 1.0001, "{f} Hz: tp {} dB", crate::lin_to_db(tp));
+            assert!(
+                tp <= ceil * 1.0001,
+                "{f} Hz: tp {} dB",
+                crate::lin_to_db(tp)
+            );
         }
         let mut l = Limiter::new(-1.0, 1.5, 50.0, 48_000.0);
-        let mut sq: Vec<f32> = (0..24_000).map(|i| if (i / 40) % 2 == 0 { 1.0 } else { -1.0 }).collect();
+        let mut sq: Vec<f32> = (0..24_000)
+            .map(|i| if (i / 40) % 2 == 0 { 1.0 } else { -1.0 })
+            .collect();
         l.process(&mut sq);
         // A full-scale square has Gibbs overshoot; the limiter must still respect the true-peak ceiling.
-        assert!(true_peak_4x(&sq) <= ceil * 1.0001, "{}", crate::lin_to_db(true_peak_4x(&sq)));
+        assert!(
+            true_peak_4x(&sq) <= ceil * 1.0001,
+            "{}",
+            crate::lin_to_db(true_peak_4x(&sq))
+        );
     }
 
     #[test]

@@ -36,10 +36,19 @@ impl DfnDenoiser {
         let params = DfParams::from_bytes(&bytes).context("parse DeepFilterNet archive")?;
         let rp = RuntimeParams::default_with_ch(1).with_atten_lim(35.0);
         let m = DfTract::new(params, &rp).context("build DeepFilterNet graph")?;
-        anyhow::ensure!(m.sr == 48_000 && m.hop_size == HOP, "unexpected model geometry");
+        anyhow::ensure!(
+            m.sr == 48_000 && m.hop_size == HOP,
+            "unexpected model geometry"
+        );
         // STFT overlap-add delay (fft_size - hop) plus the model's look-ahead frames.
         let latency = (m.fft_size - m.hop_size) + m.lookahead * m.hop_size;
-        Ok(Self { m, inp: Array2::zeros((1, HOP)), out: Array2::zeros((1, HOP)), latency, variant })
+        Ok(Self {
+            m,
+            inp: Array2::zeros((1, HOP)),
+            out: Array2::zeros((1, HOP)),
+            latency,
+            variant,
+        })
     }
     pub fn variant(&self) -> DfnVariant {
         self.variant
@@ -56,7 +65,11 @@ impl Denoiser for DfnDenoiser {
     fn process(&mut self, hop: &mut [f32]) {
         debug_assert_eq!(hop.len(), HOP);
         for (d, s) in self.inp.iter_mut().zip(hop.iter()) {
-            *d = if s.is_finite() { s.clamp(-1.0, 1.0) } else { 0.0 };
+            *d = if s.is_finite() {
+                s.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
         }
         match self.m.process(self.inp.view(), self.out.view_mut()) {
             Ok(_) => {

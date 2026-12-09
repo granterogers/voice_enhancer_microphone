@@ -17,7 +17,13 @@ pub struct Coefs {
 }
 
 impl Coefs {
-    pub const IDENTITY: Coefs = Coefs { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
+    pub const IDENTITY: Coefs = Coefs {
+        b0: 1.0,
+        b1: 0.0,
+        b2: 0.0,
+        a1: 0.0,
+        a2: 0.0,
+    };
 
     fn norm(b0: f64, b1: f64, b2: f64, a0: f64, a1: f64, a2: f64) -> Self {
         Coefs {
@@ -38,12 +44,26 @@ impl Coefs {
     pub fn lowpass(f: f32, q: f32, fs: f32) -> Self {
         let (_, c, s) = Self::w0(f, fs);
         let alpha = s / (2.0 * q as f64);
-        Self::norm((1.0 - c) / 2.0, 1.0 - c, (1.0 - c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+        Self::norm(
+            (1.0 - c) / 2.0,
+            1.0 - c,
+            (1.0 - c) / 2.0,
+            1.0 + alpha,
+            -2.0 * c,
+            1.0 - alpha,
+        )
     }
     pub fn highpass(f: f32, q: f32, fs: f32) -> Self {
         let (_, c, s) = Self::w0(f, fs);
         let alpha = s / (2.0 * q as f64);
-        Self::norm((1.0 + c) / 2.0, -(1.0 + c), (1.0 + c) / 2.0, 1.0 + alpha, -2.0 * c, 1.0 - alpha)
+        Self::norm(
+            (1.0 + c) / 2.0,
+            -(1.0 + c),
+            (1.0 + c) / 2.0,
+            1.0 + alpha,
+            -2.0 * c,
+            1.0 - alpha,
+        )
     }
     /// Band-pass with constant 0 dB peak gain.
     pub fn bandpass(f: f32, q: f32, fs: f32) -> Self {
@@ -55,7 +75,14 @@ impl Coefs {
         let (_, c, s) = Self::w0(f, fs);
         let a = 10f64.powf(gain_db as f64 / 40.0);
         let alpha = s / (2.0 * q as f64);
-        Self::norm(1.0 + alpha * a, -2.0 * c, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * c, 1.0 - alpha / a)
+        Self::norm(
+            1.0 + alpha * a,
+            -2.0 * c,
+            1.0 - alpha * a,
+            1.0 + alpha / a,
+            -2.0 * c,
+            1.0 - alpha / a,
+        )
     }
     /// Low shelf with shelf slope S = 1.
     pub fn low_shelf(f: f32, gain_db: f32, fs: f32) -> Self {
@@ -104,8 +131,13 @@ impl Coefs {
     pub fn magnitude_db(&self, f: f32, fs: f32) -> f32 {
         let w = 2.0 * PI * f as f64 / fs as f64;
         let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
-        let (b0, b1, b2, a1, a2) =
-            (self.b0 as f64, self.b1 as f64, self.b2 as f64, self.a1 as f64, self.a2 as f64);
+        let (b0, b1, b2, a1, a2) = (
+            self.b0 as f64,
+            self.b1 as f64,
+            self.b2 as f64,
+            self.a1 as f64,
+            self.a2 as f64,
+        );
         let nr = b0 + b1 * c1 + b2 * c2;
         let ni = -(b1 * s1 + b2 * s2);
         let dr = 1.0 + a1 * c1 + a2 * c2;
@@ -125,7 +157,11 @@ pub struct Biquad {
 
 impl Biquad {
     pub fn new(c: Coefs) -> Self {
-        Self { c, z1: 0.0, z2: 0.0 }
+        Self {
+            c,
+            z1: 0.0,
+            z2: 0.0,
+        }
     }
     pub fn reset(&mut self) {
         self.z1 = 0.0;
@@ -240,8 +276,13 @@ impl EqBand {
         }
     }
     fn recompute(&mut self) {
-        self.bq.c =
-            Self::coefs_for(self.kind, self.freq.value(), self.q.value(), self.gain.value(), self.fs);
+        self.bq.c = Self::coefs_for(
+            self.kind,
+            self.freq.value(),
+            self.q.value(),
+            self.gain.value(),
+            self.fs,
+        );
     }
     pub fn set(&mut self, freq: f32, q: f32, gain_db: f32) {
         self.freq.set(freq);
@@ -291,8 +332,9 @@ mod tests {
     /// Measure the steady-state gain of a processor at `f` with a sine.
     fn measure(mut p: impl FnMut(&mut [f32]), f: f32) -> f32 {
         let n = 48_000;
-        let mut buf: Vec<f32> =
-            (0..n).map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / FS).sin() * 0.25).collect();
+        let mut buf: Vec<f32> = (0..n)
+            .map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / FS).sin() * 0.25)
+            .collect();
         p(&mut buf);
         let tail = &buf[n / 2..];
         let rms = (tail.iter().map(|x| x * x).sum::<f32>() / tail.len() as f32).sqrt();
@@ -330,15 +372,26 @@ mod tests {
     fn design_targets() {
         assert!((Coefs::peaking(4000.0, 0.8, 3.0, FS).magnitude_db(4000.0, FS) - 3.0).abs() < 0.01);
         assert!((Coefs::low_shelf(150.0, 2.0, FS).magnitude_db(20.0, FS) - 2.0).abs() < 0.1);
-        assert!((Coefs::high_shelf(11_000.0, 2.0, FS).magnitude_db(20_000.0, FS) - 2.0).abs() < 0.2);
-        assert!(Coefs::bandpass(6300.0, 1.4, FS).magnitude_db(6300.0, FS).abs() < 0.01);
+        assert!(
+            (Coefs::high_shelf(11_000.0, 2.0, FS).magnitude_db(20_000.0, FS) - 2.0).abs() < 0.2
+        );
+        assert!(
+            Coefs::bandpass(6300.0, 1.4, FS)
+                .magnitude_db(6300.0, FS)
+                .abs()
+                < 0.01
+        );
     }
 
     #[test]
     fn highpass3_is_18db_per_octave() {
         let h = Highpass3::new(80.0, FS);
         // -3 dB at the corner (Butterworth).
-        assert!((h.magnitude_db(80.0) + 3.01).abs() < 0.1, "{}", h.magnitude_db(80.0));
+        assert!(
+            (h.magnitude_db(80.0) + 3.01).abs() < 0.1,
+            "{}",
+            h.magnitude_db(80.0)
+        );
         // ~18 dB/oct well below the corner.
         let slope = h.magnitude_db(20.0) - h.magnitude_db(10.0);
         assert!((slope - 18.0).abs() < 1.0, "slope {slope}");

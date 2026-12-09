@@ -39,7 +39,8 @@ fn measured_latency(d: &mut dyn Denoiser) -> usize {
     let mut x = vec![0.0f32; n];
     for k in 0..8 {
         for j in 0..64 {
-            x[HOP * 10 + k * 1200 + j] = ((j as f32) * 1.7).sin() * 0.5 * (-(j as f32) / 20.0).exp();
+            x[HOP * 10 + k * 1200 + j] =
+                ((j as f32) * 1.7).sin() * 0.5 * (-(j as f32) / 20.0).exp();
         }
     }
     let orig = x.clone();
@@ -62,20 +63,33 @@ fn measured_latency(d: &mut dyn Denoiser) -> usize {
 fn rnnoise_runs_and_reports_latency() {
     let mut d = RnnoiseDenoiser::new();
     let lat = measured_latency(&mut d);
-    assert!((lat as i64 - d.latency() as i64).abs() <= 48, "measured {lat}, reported {}", d.latency());
+    assert!(
+        (lat as i64 - d.latency() as i64).abs() <= 48,
+        "measured {lat}, reported {}",
+        d.latency()
+    );
     check_denoiser(Box::new(RnnoiseDenoiser::new()));
 }
 
 #[test]
 fn dfn_variants() {
-    for (kind, name) in [(DenoiserKind::Dfn3Ll, models::DFN3_LL), (DenoiserKind::Dfn3, models::DFN3)] {
+    for (kind, name) in [
+        (DenoiserKind::Dfn3Ll, models::DFN3_LL),
+        (DenoiserKind::Dfn3, models::DFN3),
+    ] {
         if !models::available(name) {
-            eprintln!("NOTE: {name} not available — DeepFilterNet test skipped (run models/fetch.sh)");
+            eprintln!(
+                "NOTE: {name} not available — DeepFilterNet test skipped (run models/fetch.sh)"
+            );
             continue;
         }
         let mut d = make_denoiser(kind, 35.0).unwrap();
         let lat = measured_latency(d.as_mut());
-        assert!((lat as i64 - d.latency() as i64).abs() <= 48, "{kind:?}: measured {lat}, reported {}", d.latency());
+        assert!(
+            (lat as i64 - d.latency() as i64).abs() <= 48,
+            "{kind:?}: measured {lat}, reported {}",
+            d.latency()
+        );
         check_denoiser(make_denoiser(kind, 35.0).unwrap());
     }
 }
@@ -98,5 +112,8 @@ fn silero_detects_voice_like_signal_and_rejects_noise() {
         }
     }
     assert!(last < 0.3, "noise prob {last}");
-    assert!(v.push(&[f32::NAN; 512]).map(|p| p.is_finite()).unwrap_or(true));
+    assert!(v
+        .push(&[f32::NAN; 512])
+        .map(|p| p.is_finite())
+        .unwrap_or(true));
 }

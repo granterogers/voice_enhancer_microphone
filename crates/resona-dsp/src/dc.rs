@@ -13,7 +13,11 @@ pub struct DcBlocker {
 
 impl DcBlocker {
     pub fn new(fc: f32, fs: f32) -> Self {
-        Self { r: 1.0 - 2.0 * std::f32::consts::PI * fc / fs, x1: 0.0, y1: 0.0 }
+        Self {
+            r: 1.0 - 2.0 * std::f32::consts::PI * fc / fs,
+            x1: 0.0,
+            y1: 0.0,
+        }
     }
     pub fn process(&mut self, buf: &mut [f32]) {
         for x in buf.iter_mut() {
@@ -33,7 +37,9 @@ pub struct Gain {
 
 impl Gain {
     pub fn new(db: f32, fs: f32) -> Self {
-        Self { g: Smoothed::new(db_to_lin(db), 15.0, fs) }
+        Self {
+            g: Smoothed::new(db_to_lin(db), 15.0, fs),
+        }
     }
     pub fn set_db(&mut self, db: f32) {
         self.g.set(db_to_lin(db));

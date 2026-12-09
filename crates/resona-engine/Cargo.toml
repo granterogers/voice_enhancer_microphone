@@ -1,5 +1,20 @@
 [package]
 name = "resona-engine"
+description = "Resona processing graph, presets, metering, stream adapter and virtual audio backend"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+resona-dsp = { workspace = true }
+resona-ai = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rtrb = { workspace = true }
+arc-swap = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+rand = { workspace = true }

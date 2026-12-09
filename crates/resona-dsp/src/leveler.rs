@@ -39,7 +39,8 @@ impl Leveler {
         for x in buf.iter_mut() {
             if !self.frozen {
                 self.pow = *x * *x + self.a * (self.pow - *x * *x);
-                let want = (self.target_db - pow_to_db(self.pow)).clamp(-self.range_db, self.range_db);
+                let want =
+                    (self.target_db - pow_to_db(self.pow)).clamp(-self.range_db, self.range_db);
                 self.gain_db.set(want);
             }
             *x *= db_to_lin(self.gain_db.next());
@@ -56,8 +57,9 @@ mod tests {
         let mut l = Leveler::new(-18.0, 6.0, 2.0, fs);
         // Sine at -24 dBFS RMS: needs +6 dB.
         let amp = db_to_lin(-24.0) * 2f32.sqrt();
-        let mut b: Vec<f32> =
-            (0..fs as usize * 12).map(|i| (2.0 * std::f32::consts::PI * 300.0 * i as f32 / fs).sin() * amp).collect();
+        let mut b: Vec<f32> = (0..fs as usize * 12)
+            .map(|i| (2.0 * std::f32::consts::PI * 300.0 * i as f32 / fs).sin() * amp)
+            .collect();
         l.process(&mut b);
         assert!((l.gain_db() - 6.0).abs() < 0.3, "{}", l.gain_db());
         // Very quiet: capped at +6.

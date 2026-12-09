@@ -1,3 +1,5 @@
+// Vendored from libDF; lints are not enforced on third-party code.
+#![allow(warnings, clippy::all)]
 #![allow(dead_code)]
 
 use std::ops::MulAssign;

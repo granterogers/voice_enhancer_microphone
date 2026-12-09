@@ -17,7 +17,12 @@ impl Timing {
         }
         v.sort_by(|a, b| a.total_cmp(b));
         let q = |f: f64| v[((v.len() - 1) as f64 * f).round() as usize];
-        Self { p50_ms: q(0.5), p99_ms: q(0.99), max_ms: *v.last().unwrap(), mean_ms: v.iter().sum::<f64>() / v.len() as f64 }
+        Self {
+            p50_ms: q(0.5),
+            p99_ms: q(0.99),
+            max_ms: *v.last().unwrap(),
+            mean_ms: v.iter().sum::<f64>() / v.len() as f64,
+        }
     }
 }
 

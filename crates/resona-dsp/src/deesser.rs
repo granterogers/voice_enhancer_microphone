@@ -47,9 +47,17 @@ impl DeEsser {
             let band = self.bp.tick(*x);
             let rest = *x - band;
             let (ab, af) = (band.abs(), x.abs());
-            let cb = if ab > self.env_band { self.env_att } else { self.env_rel };
+            let cb = if ab > self.env_band {
+                self.env_att
+            } else {
+                self.env_rel
+            };
             self.env_band = ab + cb * (self.env_band - ab);
-            let cf = if af > self.env_full { self.env_att } else { self.env_rel };
+            let cf = if af > self.env_full {
+                self.env_att
+            } else {
+                self.env_rel
+            };
             self.env_full = af + cf * (self.env_full - af);
             let rel_db = lin_to_db(self.env_band) - lin_to_db(self.env_full.max(1e-9));
             let abs_db = lin_to_db(self.env_band);
@@ -58,7 +66,11 @@ impl DeEsser {
             } else {
                 0.0
             };
-            let c = if target < self.gr_db { self.g_att } else { self.g_rel };
+            let c = if target < self.gr_db {
+                self.g_att
+            } else {
+                self.g_rel
+            };
             self.gr_db = target + c * (self.gr_db - target);
             max_gr = max_gr.max(-self.gr_db);
             let wet = rest + band * db_to_lin(self.gr_db);
@@ -72,7 +84,9 @@ impl DeEsser {
 mod tests {
     use super::*;
     fn tone(f: f32, n: usize, amp: f32) -> Vec<f32> {
-        (0..n).map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / 48_000.0).sin() * amp).collect()
+        (0..n)
+            .map(|i| (2.0 * std::f32::consts::PI * f * i as f32 / 48_000.0).sin() * amp)
+            .collect()
     }
     fn rms(b: &[f32]) -> f32 {
         (b.iter().map(|x| x * x).sum::<f32>() / b.len() as f32).sqrt()

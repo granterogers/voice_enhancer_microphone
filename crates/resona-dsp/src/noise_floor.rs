@@ -60,7 +60,11 @@ impl NoiseFloor {
         }
         let m = self.sub_min.iter().copied().fold(self.cur_min, f32::min);
         if m.is_finite() {
-            let c = if m > self.floor_db { self.up } else { self.down };
+            let c = if m > self.floor_db {
+                self.up
+            } else {
+                self.down
+            };
             self.floor_db = (m + c * (self.floor_db - m)).clamp(self.min_db, self.max_db);
         }
     }
@@ -76,7 +80,11 @@ mod tests {
         for i in 0..(200 * 60) {
             n.push_frame(if (i / 100) % 3 == 0 { -20.0 } else { -50.0 });
         }
-        assert!(n.floor_db() > -52.0 && n.floor_db() <= -49.9, "{}", n.floor_db());
+        assert!(
+            n.floor_db() > -52.0 && n.floor_db() <= -49.9,
+            "{}",
+            n.floor_db()
+        );
         // Rising too slowly to follow a 1 s speech burst.
         let mut n = NoiseFloor::new(-60.0, 20.0);
         for _ in 0..200 {

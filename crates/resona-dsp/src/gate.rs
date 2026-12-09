@@ -82,7 +82,11 @@ impl GateParams {
         self.vad_stay = self.vad_stay.clamp(0.01, self.vad_open);
         self.lookahead_ms = [0.0, 5.0, 10.0, 20.0]
             .into_iter()
-            .min_by(|a, b| (a - self.lookahead_ms).abs().total_cmp(&(b - self.lookahead_ms).abs()))
+            .min_by(|a, b| {
+                (a - self.lookahead_ms)
+                    .abs()
+                    .total_cmp(&(b - self.lookahead_ms).abs())
+            })
             .unwrap();
         self.attack_ms = self.attack_ms.clamp(0.5, 20.0);
         self.hold_ms = self.hold_ms.clamp(100.0, 1500.0);
@@ -192,7 +196,11 @@ impl Gate {
     }
     /// Latest VAD speech probability (0..1).
     pub fn set_vad(&mut self, prob: f32) {
-        self.vad_prob = if prob.is_finite() { prob.clamp(0.0, 1.0) } else { 0.0 };
+        self.vad_prob = if prob.is_finite() {
+            prob.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
     pub fn state(&self) -> GateState {
         if self.manual_mute {
@@ -210,7 +218,8 @@ impl Gate {
         let energy = frame_db > self.floor.floor_db() + self.p.open_margin_db;
         self.energy_hits = if energy { self.energy_hits + 1 } else { 0 };
         let was_open = matches!(self.state, GateState::Open | GateState::Hold);
-        let vad_speech = self.vad_prob >= self.p.vad_open || (was_open && self.vad_prob >= self.p.vad_stay);
+        let vad_speech =
+            self.vad_prob >= self.p.vad_open || (was_open && self.vad_prob >= self.p.vad_stay);
         let speech = vad_speech || self.energy_hits >= 2;
         if speech {
             if !was_open {
@@ -224,7 +233,11 @@ impl Gate {
             self.state = GateState::Open;
         } else {
             self.since_speech += frame_ms;
-            let hold = if self.vad_confirmed { self.p.hold_ms } else { ENERGY_ONLY_HOLD_MS };
+            let hold = if self.vad_confirmed {
+                self.p.hold_ms
+            } else {
+                ENERGY_ONLY_HOLD_MS
+            };
             self.state = if self.since_speech <= hold {
                 GateState::Hold
             } else if self.since_speech <= self.p.mute_after_ms {
@@ -269,7 +282,11 @@ impl Gate {
                     }
                     GateState::Muted | GateState::ManualMute => {
                         let tgt = 0.0;
-                        let c = if self.gain > duck { self.rel_coef } else { self.mute_coef };
+                        let c = if self.gain > duck {
+                            self.rel_coef
+                        } else {
+                            self.mute_coef
+                        };
                         self.gain = tgt + c * (self.gain - tgt);
                         if self.gain < 3e-5 {
                             self.gain = 0.0;
@@ -277,7 +294,8 @@ impl Gate {
                     }
                 }
             }
-            self.manual_gain = manual_target + self.manual_coef * (self.manual_gain - manual_target);
+            self.manual_gain =
+                manual_target + self.manual_coef * (self.manual_gain - manual_target);
             if self.manual_mute && self.manual_gain < 3e-5 {
                 self.manual_gain = 0.0;
             }
@@ -319,7 +337,13 @@ mod tests {
         g.floor.calibrate(-70.0);
         let onset = 24_000;
         let mut x: Vec<f32> = (0..48_000)
-            .map(|i| if i >= onset { (i as f32 * 0.07).sin() * 0.2 } else { 0.0 })
+            .map(|i| {
+                if i >= onset {
+                    (i as f32 * 0.07).sin() * 0.2
+                } else {
+                    0.0
+                }
+            })
             .collect();
         let orig = x.clone();
         run(&mut g, &mut x, |_| 0.0);
@@ -328,7 +352,11 @@ mod tests {
         let n = (0.03 * FS) as usize;
         let e_out: f32 = x[onset + lat..onset + lat + n].iter().map(|v| v * v).sum();
         let e_in: f32 = orig[onset..onset + n].iter().map(|v| v * v).sum();
-        assert!(10.0 * (e_out / e_in).log10() > -3.0, "{}", 10.0 * (e_out / e_in).log10());
+        assert!(
+            10.0 * (e_out / e_in).log10() > -3.0,
+            "{}",
+            10.0 * (e_out / e_in).log10()
+        );
     }
 
     #[test]
@@ -336,7 +364,13 @@ mod tests {
         let mut g = Gate::new(GateParams::default(), FS);
         g.floor.calibrate(-70.0);
         let mut x: Vec<f32> = (0..FS as usize * 5)
-            .map(|i| if i < 4800 * 2 { (i as f32 * 0.07).sin() * 0.2 } else { (i as f32 * 0.07).sin() * 1e-4 })
+            .map(|i| {
+                if i < 4800 * 2 {
+                    (i as f32 * 0.07).sin() * 0.2
+                } else {
+                    (i as f32 * 0.07).sin() * 1e-4
+                }
+            })
             .collect();
         run(&mut g, &mut x, |b| if b < 20 { 0.9 } else { 0.0 });
         assert_eq!(g.state(), GateState::Muted);
