@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Resona — studio voice on every call, for Windows</title>
+    <meta
+      name="description"
+      content="Resona removes background noise with on-device AI, mutes you when you stop talking and gives your voice a broadcast polish in Teams, Zoom and Meet. Free for Windows 11. 100% local."
+    />
+    <meta name="theme-color" content="#0b0d12" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; font-src 'self'; base-uri 'self'; form-action 'none'"
+    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Resona" />
+    <meta property="og:title" content="Resona — studio voice on every call" />
+    <meta
+      property="og:description"
+      content="AI noise removal, smart auto-mute and broadcast voice for Teams, Zoom and Meet. Free for Windows 11, runs 100% on your PC."
+    />
+    <meta
+      property="og:image"
+      content="https://granterogers.github.io/voice_enhancer_microphone/og.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Resona: a glowing teal orb beside the words Studio voice on every call."
+    />
+    <meta property="og:url" content="https://granterogers.github.io/voice_enhancer_microphone/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="canonical" href="https://granterogers.github.io/voice_enhancer_microphone/" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <div class="wrap top-row">
+        <a class="brand" href="./" aria-label="Resona home">
+          <img src="./favicon.svg" alt="" width="28" height="28" />
+          <span>Resona</span>
+        </a>
+        <nav aria-label="Sections">
+          <ul>
+            <li><a href="#how">How it works</a></li>
+            <li><a href="#demo">Listen</a></li>
+            <li><a href="#setup">Setup</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title">
+        <canvas class="hero-wave" aria-hidden="true"></canvas>
+        <div class="wrap hero-inner">
+          <p class="eyebrow">Free for Windows 11 · Teams · Zoom · Meet</p>
+          <h1 id="hero-title">Studio voice on every call. Silence when you're not&nbsp;talking.</h1>
+          <p class="lede">
+            Resona sits between your microphone and your call app. On-device AI removes the
+            keyboard, the café and the dog; a smart voice gate mutes you the moment you stop
+            talking; a broadcast chain makes you sound like you have a podcast mic. About
+            32&nbsp;ms, entirely on your PC.
+          </p>
+          <div class="cta">
+            <a
+              class="btn primary"
+              id="download"
+              href="https://github.com/granterogers/voice_enhancer_microphone/releases/latest"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" width="20" height="20">
+                <path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" />
+              </svg>
+              <span>Download for Windows</span>
+            </a>
+            <a class="btn" href="#how">How it works</a>
+          </div>
+          <p class="fine" id="download-meta">
+            x64 installer · needs the free <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver
+          </p>
+        </div>
+      </section>
+
+      <section id="demo" class="band" aria-labelledby="demo-title">
+        <div class="wrap">
+          <h2 id="demo-title">Hear the difference</h2>
+          <p class="sub" id="demo-scene">
+            A voice in a busy café, before and after Resona's default preset. Rendered by the
+            current engine on every site build.
+          </p>
+          <div class="player card" id="player" data-state="loading">
+            <div class="player-bar">
+              <button class="play" id="play" type="button" aria-label="Play" disabled>
+                <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 5h4v14H7zM13 5h4v14h-4z" />
+                </svg>
+              </button>
+              <div class="ab" role="radiogroup" aria-label="Which version to hear">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked="true"
+                  data-ab="before"
+                  id="ab-before"
+                >
+                  Before
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked="false"
+                  data-ab="after"
+                  id="ab-after"
+                >
+                  With Resona
+                </button>
+              </div>
+              <span class="time num" id="time" aria-live="off">0:00</span>
+            </div>
+            <div class="waves" id="waves">
+              <canvas id="wave" aria-hidden="true"></canvas>
+              <span class="lane lane-a" aria-hidden="true">Before</span>
+              <span class="lane lane-b" aria-hidden="true">With Resona</span>
+              <input
+                type="range"
+                id="seek"
+                min="0"
+                max="1000"
+                value="0"
+                step="1"
+                aria-label="Playback position"
+                disabled
+              />
+            </div>
+            <p class="player-note" id="player-note">Loading clips…</p>
+            <audio id="a-before" preload="none" src="./demo/before.wav"></audio>
+            <audio id="a-after" preload="none" src="./demo/after.wav"></audio>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" class="band" aria-labelledby="how-title">
+        <div class="wrap">
+          <h2 id="how-title">Everything a good call mic should do</h2>
+          <ul class="features">
+            <li class="card">
+              <h3>AI noise removal</h3>
+              <p>
+                DeepFilterNet3 runs on your CPU and removes keyboards, fans, traffic, kids and
+                coffee machines while keeping your voice natural. A lighter model saves battery.
+              </p>
+            </li>
+            <li class="card">
+              <h3>Smart auto-mute</h3>
+              <p>
+                A voice gate opens the instant you speak, holds through pauses and fades to full
+                mute after 2.5&nbsp;s. It learns your level, so the person at the next table doesn't
+                unmute you.
+              </p>
+            </li>
+            <li class="card">
+              <h3>Broadcast voice</h3>
+              <p>
+                High-pass, de-mud, warmth, presence, de-esser, compression and a loudness leveler —
+                the chain a radio engineer would set up, tuned for speech.
+              </p>
+            </li>
+            <li class="card">
+              <h3>Works with Teams, Zoom and Meet</h3>
+              <p>
+                Pick "CABLE Output" as your microphone once. Resona shows when a call app is
+                listening, and a global hotkey mutes you from anywhere.
+              </p>
+            </li>
+            <li class="card">
+              <h3>100% local and private</h3>
+              <p>
+                No account, no cloud, no telemetry. Your voice never leaves your PC. The only
+                network call is an optional update check.
+              </p>
+            </li>
+            <li class="card">
+              <h3>Presets for wherever you work</h3>
+              <p>
+                Quiet room, Café, Co-working, Speaker mode, Bluetooth, Studio and Battery saver —
+                and it can switch automatically when you join a known Wi-Fi network.
+              </p>
+            </li>
+          </ul>
+          <figure class="shot">
+            <img
+              src="./screenshots/simple-open.png"
+              width="440"
+              height="760"
+              loading="lazy"
+              decoding="async"
+              alt="Resona's window: a glowing teal orb labelled Live, a mute button, input and output meters, preset chips and four sliders."
+            />
+            <figcaption>
+              One glance tells you if you're live. Everything else is one click away.
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="setup" class="band" aria-labelledby="setup-title">
+        <div class="wrap narrow">
+          <h2 id="setup-title">Set up in two minutes</h2>
+          <ol class="steps">
+            <li>
+              <h3>Install VB-CABLE</h3>
+              <p>
+                Download the free <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver, run its
+                installer as administrator and restart if asked. It gives Resona a virtual
+                microphone to speak into.
+              </p>
+            </li>
+            <li>
+              <h3>Install Resona</h3>
+              <p>
+                Run the installer. Windows may say "Windows protected your PC" because the app isn't
+                code-signed yet: choose <strong>More info → Run anyway</strong>.
+              </p>
+            </li>
+            <li>
+              <h3>Pick your microphone</h3>
+              <p>Resona asks which real mic to use and measures your room for three seconds.</p>
+            </li>
+            <li>
+              <h3>Choose "CABLE Output" in your call app</h3>
+              <p>
+                In Teams: Settings → Devices → Microphone. In Zoom: Settings → Audio. In Meet: the
+                three dots → Settings → Audio. Turn the call app's own noise suppression to Low or
+                Off.
+              </p>
+            </li>
+            <li>
+              <h3>Talk</h3>
+              <p>The orb glows when you're live. Press Ctrl+Alt+M to mute from anywhere.</p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="faq" class="band" aria-labelledby="faq-title">
+        <div class="wrap narrow">
+          <h2 id="faq-title">Questions</h2>
+          <details>
+            <summary>How much delay does it add?</summary>
+            <p>
+              About 32&nbsp;ms with the default model, plus your audio driver's buffers. That's less
+              than a typical Bluetooth headset and well below what people notice in a call. The
+              exact figure is shown live in the app under Latency &amp; performance.
+            </p>
+          </details>
+          <details>
+            <summary>How much CPU does it use?</summary>
+            <p>
+              The default AI model takes roughly a quarter of one CPU core. On a laptop running on
+              battery, the Battery saver preset switches to a much lighter model.
+            </p>
+          </details>
+          <details>
+            <summary>Does it work with Bluetooth headsets?</summary>
+            <p>
+              Yes. Headset mics use a low-quality "hands-free" mode while a call is active; the
+              Bluetooth preset is tuned for that narrower sound. For the best result, use the
+              headset for listening and your laptop or USB mic for speaking.
+            </p>
+          </details>
+          <details>
+            <summary>Why does Windows say "unknown publisher"?</summary>
+            <p>
+              Resona isn't code-signed yet, so SmartScreen shows a warning the first time. Choose
+              More info → Run anyway. Every release lists SHA-256 checksums so you can verify the
+              download, and the source is on GitHub.
+            </p>
+          </details>
+          <details>
+            <summary>What is VB-CABLE and why do I need it?</summary>
+            <p>
+              Windows doesn't let an app create a microphone without a signed driver. VB-CABLE is a
+              free, widely used virtual audio cable by VB-Audio: Resona plays your processed voice
+              into "CABLE Input" and your call app listens on "CABLE Output". It's donationware — if
+              you find it useful, please support its author.
+            </p>
+          </details>
+          <details>
+            <summary>Does it record or upload my voice?</summary>
+            <p>
+              No. Audio is processed in memory and never written to disk or sent anywhere. The "Hear
+              yourself" test keeps ten seconds in memory and discards them when you close it.
+            </p>
+          </details>
+        </div>
+      </section>
+
+      <section id="changelog" class="band" aria-labelledby="changelog-title">
+        <div class="wrap narrow">
+          <h2 id="changelog-title">What's new</h2>
+          <div id="changelog-list" aria-live="polite">
+            <p class="sub">
+              Release notes are on
+              <a href="https://github.com/granterogers/voice_enhancer_microphone/releases"
+                >GitHub Releases</a
+              >.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" class="band" aria-labelledby="privacy-title">
+        <div class="wrap narrow">
+          <h2 id="privacy-title">Privacy</h2>
+          <p>
+            Resona processes your microphone on your PC and sends the result to VB-CABLE. Nothing
+            else. There is no account, no analytics and no telemetry. The app makes one optional
+            network request, at most once a day, to check GitHub for a new version — you can turn it
+            off in Settings. Diagnostics you export yourself contain settings and device names,
+            never audio.
+          </p>
+          <p>
+            This website has no cookies or analytics. It asks the GitHub API for the latest release
+            so the download button points at the newest installer, and keeps that answer in your
+            browser for an hour.
+          </p>
+        </div>
+      </section>
+
+      <section id="credits" class="band" aria-labelledby="credits-title">
+        <div class="wrap narrow">
+          <h2 id="credits-title">Licences and credits</h2>
+          <p>Resona is open source under the MIT licence. It stands on excellent work by others:</p>
+          <ul class="credits">
+            <li>
+              <a href="https://vb-audio.com/Cable/">VB-CABLE</a> by VB-Audio Software (Vincent
+              Burel) — donationware virtual audio device, downloaded separately.
+            </li>
+            <li>
+              <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet</a> by Hendrik
+              Schröter et al. — AI noise removal (MIT / Apache-2.0).
+            </li>
+            <li>
+              <a href="https://github.com/snakers4/silero-vad">Silero VAD</a> by the Silero Team —
+              voice activity detection (MIT).
+            </li>
+            <li>
+              <a href="https://github.com/xiph/rnnoise">RNNoise</a> by Jean-Marc Valin, via the
+              <a href="https://github.com/jneem/nnnoiseless">nnnoiseless</a> Rust port — battery
+              saver denoiser (BSD-3-Clause).
+            </li>
+            <li>
+              <a href="https://github.com/sonos/tract">tract</a>,
+              <a href="https://tauri.app/">Tauri</a>, <a href="https://svelte.dev/">Svelte</a> and
+              the <a href="https://rsms.me/inter/">Inter</a> typeface.
+            </li>
+          </ul>
+          <p>
+            Full list:
+            <a
+              href="https://github.com/granterogers/voice_enhancer_microphone/blob/main/docs/THIRD_PARTY_NOTICES.md"
+              >third-party notices</a
+            >.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap foot-row">
+        <span>© Resona contributors · MIT licence</span>
+        <a href="https://github.com/granterogers/voice_enhancer_microphone">Source on GitHub</a>
+      </div>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

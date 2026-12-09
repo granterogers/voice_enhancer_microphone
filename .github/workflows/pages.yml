@@ -1,0 +1,91 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["site/**", "crates/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build site (demo clips, assets, Lighthouse)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.0"
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache models
+        uses: actions/cache@v4
+        with:
+          path: models/dl
+          key: models-dfn3-v0.5.6
+      - name: Fetch models
+        run: ./models/fetch.sh
+      - name: Install espeak-ng
+        run: sudo apt-get update && sudo apt-get install -y espeak-ng
+      - name: Render before/after demo with the current engine
+        run: |
+          cargo build --release -p resona-cli
+          ./test-fixtures/generate.sh
+          ./target/release/resona-cli gen-fixtures --tts test-fixtures/generated/tts
+          ./target/release/resona-cli demo --out site/public/demo
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm install -g npm@11
+      - name: npm ci
+        working-directory: site
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        working-directory: site
+        run: npx playwright install --with-deps chromium
+      - name: Generate Open Graph image and icons
+        working-directory: site
+        run: npm run assets
+      - name: Lint, unit tests, build
+        working-directory: site
+        run: |
+          npm run lint
+          npm test
+          npm run build
+      - name: Lighthouse CI (fail under 90 in any category)
+        working-directory: site
+        run: |
+          export CHROME_PATH="$(node -e "console.log(require('playwright').chromium.executablePath())")"
+          npx -y @lhci/cli@0.15.1 autorun
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse
+          path: site/.lighthouseci/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: site/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
