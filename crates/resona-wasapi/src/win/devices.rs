@@ -48,6 +48,8 @@ fn is_headphones(dev: &IMMDevice) -> bool {
 }
 
 fn list(flow: EDataFlow) -> anyhow::Result<Vec<Endpoint>> {
+    // Public entry point: callable from any thread, so make sure COM is initialised here.
+    let _com = super::com::ComGuard::mta()?;
     let e = enumerator()?;
     let default_id = unsafe { e.GetDefaultAudioEndpoint(flow, eCommunications) }
         .ok()
