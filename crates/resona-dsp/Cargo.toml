@@ -1,0 +1,13 @@
+[package]
+name = "resona-dsp"
+description = "Real-time DSP building blocks for Resona (no I/O, no allocation on the process path)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+rand = { workspace = true }

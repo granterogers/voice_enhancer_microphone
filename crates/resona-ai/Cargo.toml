@@ -1,0 +1,13 @@
+[package]
+name = "resona-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+deep_filter = { workspace = true }
+tract-onnx = { workspace = true }
+ndarray = { workspace = true }
+nnnoiseless = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }

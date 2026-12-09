@@ -1,0 +1,17 @@
+/target
+**/node_modules
+/models/dl/
+/out/
+*.wav
+!/site/public/demo/*.wav
+.DS_Store
+/app/dist
+/app/src-tauri/target
+/site/dist
+/site/.astro
+/test-fixtures/generated/
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+playwright-report/
+test-results/
