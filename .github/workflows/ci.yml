@@ -241,8 +241,10 @@ jobs:
       fail-fast: false
       matrix:
         shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }} # a step's own `shell:` can't use expressions; job defaults can
     steps:
       - uses: actions/checkout@v4
       - name: Install, re-run, repair, uninstall
-        shell: ${{ matrix.shell }}
         run: ./scripts/installer-test.ps1
