@@ -10,6 +10,7 @@ Use `Resona.exe` from the release candidate (the CI artifact `Resona-exe` or the
 
 | # | Step | Expected |
 |---|---|---|
+| 1.0 | In Windows PowerShell (not admin) run `irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 \| iex` | Prints the version and SHA-256, no SmartScreen prompt, Resona starts; *Resona* is in the Start menu; `%LOCALAPPDATA%\Programs\Resona` holds only `Resona.exe`. Running it again says "already installed" |
 | 1.1 | Copy `Resona.exe` to an empty folder (e.g. Desktop) and run it | No admin prompt; nothing else appears in that folder |
 | 1.2 | First launch | Onboarding opens; orb animates; no console window |
 | 1.3 | Uninstall VB-CABLE, relaunch, go to step 2 of onboarding | "VB-CABLE isn't installed yet" + Download link opens vb-audio.com |

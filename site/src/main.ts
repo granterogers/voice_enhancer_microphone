@@ -9,7 +9,33 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 startHeroWave(document.querySelector<HTMLCanvasElement>(".hero-wave")!, reducedMotion);
 initPlayer();
+initCopyButtons();
 void loadReleases();
+
+/** "Copy" buttons next to commands: copy the text, say so for a moment (and to screen readers). */
+function initCopyButtons(): void {
+  for (const btn of document.querySelectorAll<HTMLButtonElement>("[data-copy-target]")) {
+    btn.setAttribute("aria-live", "polite");
+    btn.addEventListener("click", async () => {
+      const text =
+        document
+          .getElementById(btn.dataset.copyTarget!)
+          ?.textContent?.replace(/\s+/g, " ")
+          .trim() ?? "";
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        // No clipboard permission (or an old browser): select the text so Ctrl+C works.
+        const code = document.getElementById(btn.dataset.copyTarget!);
+        if (code) getSelection()?.selectAllChildren(code);
+      }
+      btn.textContent = ok ? "Copied" : "Press Ctrl+C";
+      setTimeout(() => (btn.textContent = "Copy"), 2000);
+    });
+  }
+}
 
 /**
  * One request to the GitHub API resolves the download button to the newest Resona.exe and fills

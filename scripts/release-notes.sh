@@ -45,6 +45,14 @@ sha="${SHA256:-}"
 cat <<NOTE
 ### Install
 
+One command in PowerShell (no admin; checks the SHA-256, adds a Start menu shortcut):
+
+\`\`\`powershell
+irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
+\`\`\`
+
+Or by hand:
+
 1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free donationware) if you haven't already.
 2. Download **\`Resona.exe\`** below and run it. It's a single portable file: no installer, no admin
    prompt, nothing else to unpack. Keep it wherever you like.

@@ -230,3 +230,21 @@ jobs:
         with:
           name: Resona-exe
           path: dist/Resona.exe
+
+  installer:
+    # The one-line install (`irm .../install.ps1 | iex`) against the latest published release,
+    # in both shells people paste it into.
+    name: One-line installer (${{ matrix.shell }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }} # a step's own `shell:` can't use expressions; job defaults can
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, re-run, repair, uninstall
+        run: ./scripts/installer-test.ps1
