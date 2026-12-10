@@ -19,6 +19,7 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 | Lint | rustfmt, clippy `-D warnings`, cargo-deny (licences — no GPL/AGPL — bans, sources, advisories) for both workspaces; ESLint, Prettier, svelte-check | — | Lint, App UI, Desktop app |
 | Desktop app | rustfmt/clippy/tests for the Tauri crate, `tauri build --no-bundle` → `Resona.exe` | `app/src-tauri` | Desktop app (windows) |
 | Exe smoke | Copy `Resona.exe` alone into an empty folder, check its DLL imports are all part of Windows, run `--self-test` there (embedded models load, engine runs 5 s through the virtual backend, WASAPI enumeration), check nothing appeared beside it; then `--apply-update` swaps in a staged copy the way a background update does (staged exe self-tests first) and the folder must again hold only `Resona.exe`, which must still pass its self-test | `scripts/exe-smoke-test.ps1` | Desktop app (windows) |
+| Self-update e2e | After each release: the previous release's `Resona.exe` runs minimised on a Windows runner and must find, download, verify and install the new release and restart itself on it, leaving only `Resona.exe` | `scripts/update-e2e.ps1` | Release (`update-e2e`) |
 | Website | Release-picking and changelog parsing (Vitest), Prettier, `tsc`, build, then **Lighthouse CI** (3 runs, fail under 90 in any category); the before/after clips are re-rendered by the current engine | `site/` | Pages |
 
 ## Eval

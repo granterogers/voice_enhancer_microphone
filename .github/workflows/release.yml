@@ -1,7 +1,12 @@
 name: Release
 
+# A release is published when the app version on main goes up (scripts/bump-version.sh, then
+# merge): this workflow creates tag vX.Y.Z and the GitHub Release itself. Pushing a v* tag by hand
+# still works, and workflow_dispatch rebuilds the release of an existing tag.
 on:
   push:
+    branches: [main]
+    paths: ["app/src-tauri/tauri.conf.json"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -12,18 +17,53 @@ on:
 permissions:
   contents: read
 
-env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          publish=true
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$INPUT_TAG"; sha="$(git rev-list -n1 "$tag")"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"; sha="$GITHUB_SHA"
+          else
+            v="$(jq -r .version app/src-tauri/tauri.conf.json)"; tag="v$v"; sha="$GITHUB_SHA"
+            latest="$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              echo "$tag is already released; nothing to do."; publish=false
+            elif [[ -n "$latest" && "$(printf '%s\n%s\n' "${latest#v}" "$v" | sort -V | tail -1)" != "$v" ]]; then
+              echo "::error::version $v is older than the latest release $latest"; exit 1
+            fi
+          fi
+          echo "tag=$tag sha=$sha publish=$publish"
+          { echo "tag=$tag"; echo "sha=$sha"; echo "publish=$publish"; } >> "$GITHUB_OUTPUT"
+
   # Quality gate: the release is only published when the eval passes. The report stays a run artifact.
   eval:
     name: Eval report
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.0"
@@ -53,11 +93,13 @@ jobs:
 
   windows:
     name: Resona.exe
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.plan.outputs.sha }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.0"
@@ -75,6 +117,9 @@ jobs:
       - name: Fetch models
         shell: pwsh
         run: ./models/fetch.ps1
+      - name: Tests (app)
+        working-directory: app/src-tauri
+        run: cargo test
       - name: Build Resona.exe (single file, no installer)
         working-directory: app
         run: |
@@ -96,14 +141,17 @@ jobs:
 
   release:
     name: GitHub Release
-    needs: [eval, windows]
+    needs: [plan, eval, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      SHA: ${{ needs.plan.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.plan.outputs.sha }}
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
@@ -112,7 +160,8 @@ jobs:
         run: |
           sha="$(sha256sum artifacts/exe/Resona.exe | cut -d' ' -f1)"
           echo "Resona.exe SHA-256: $sha"
-          SHA256="$sha" scripts/release-notes.sh "$TAG" > notes.md
+          SHA256="$sha" scripts/release-notes.sh "$SHA" > notes.md
+          cat notes.md
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -124,7 +173,29 @@ jobs:
             # Releases ship Resona.exe only: drop anything else an older build attached.
             gh release view "$TAG" --json assets -q '.assets[].name' | grep -vx 'Resona.exe' |
               while read -r name; do gh release delete-asset "$TAG" "$name" -y; done || true
-            gh release edit "$TAG" --notes-file notes.md
+            gh release edit "$TAG" --title "Resona ${TAG#v}" --notes-file notes.md
           else
-            gh release create "$TAG" artifacts/exe/Resona.exe --title "Resona ${TAG#v}" --notes-file notes.md $prerelease
+            # Creates the tag at the built commit if it doesn't exist yet.
+            gh release create "$TAG" artifacts/exe/Resona.exe --target "$SHA" \
+              --title "Resona ${TAG#v}" --notes-file notes.md $prerelease
           fi
+
+  # The real thing, end to end: the previous release's Resona.exe, started on a Windows runner,
+  # must find this release, download, verify and install it, and restart itself on it while it
+  # sits in the tray — leaving nothing beside the exe. Informational: the release is already out.
+  update-e2e:
+    name: Previous release updates itself
+    needs: [plan, release]
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: Update from the previous release
+        shell: pwsh
+        run: ./scripts/update-e2e.ps1 -Repo "${{ github.repository }}" -Tag "$env:TAG"
