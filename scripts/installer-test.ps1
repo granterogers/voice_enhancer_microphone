@@ -60,6 +60,7 @@ try {
     if ((Running).Count -eq 0) { throw 'Resona was not started after the repair' }
 
     Write-Host "`n== 4. uninstall (with a start-with-Windows entry to clean up)"
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null } # absent on fresh runners
     New-ItemProperty -Path $runKey -Name 'ResonaTest' -Value "`"$exe`" --minimized" -Force | Out-Null
     & ([scriptblock]::Create($text)) -Uninstall
     if ((Running).Count -ne 0) { throw 'Resona still running after uninstall' }
