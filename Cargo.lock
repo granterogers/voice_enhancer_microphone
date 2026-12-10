@@ -1357,7 +1357,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "resona-ai"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "deep_filter",
@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "resona-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "resona-dsp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proptest",
  "rand 0.8.8",
@@ -1397,7 +1397,7 @@ dependencies = [
 
 [[package]]
 name = "resona-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "resona-host"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "log",
@@ -1429,7 +1429,7 @@ dependencies = [
 
 [[package]]
 name = "resona-wasapi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "log",
