@@ -549,6 +549,11 @@ fn run_update(app: &AppHandle) {
             if already
                 .as_ref()
                 .is_some_and(|i| i.ready && i.version == r.version) => {}
+        // A release is published a few minutes before its exe and checksum are attached.
+        Ok(Some(r)) if r.url.is_none() || r.sha256.is_none() => {
+            log::info!("Resona {} isn't downloadable yet", r.version);
+            u.failed.store(true, Ordering::Release);
+        }
         Ok(Some(r)) => {
             let can_install = update::supported() && u.exe.is_some() && r.url.is_some();
             if can_install {
