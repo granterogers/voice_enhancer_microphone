@@ -105,6 +105,7 @@ jobs:
           npm ci --no-audit --no-fund
           npx tauri build
       - name: Installer smoke test (--self-test)
+        timeout-minutes: 15
         shell: pwsh
         run: ./scripts/installer-smoke-test.ps1 -BundleDir app/src-tauri/target/release/bundle
       - name: Collect installers

@@ -218,6 +218,7 @@ jobs:
         working-directory: app
         run: npx tauri build
       - name: Installer smoke test (--self-test)
+        timeout-minutes: 15
         shell: pwsh
         run: ./scripts/installer-smoke-test.ps1 -BundleDir app/src-tauri/target/release/bundle
       - uses: actions/upload-artifact@v4

@@ -3,15 +3,28 @@
 param([Parameter(Mandatory = $true)][string]$BundleDir)
 $ErrorActionPreference = "Stop"
 
+# Start a process and wait for it alone (not its children) with a time limit, so a hung installer
+# or app fails this step with a log instead of stalling the runner.
+function Invoke-Bounded([string]$file, [string[]]$argList, [int]$timeoutSec, [string]$label, [hashtable]$extra = @{}) {
+  Write-Host "[$(Get-Date -Format HH:mm:ss)] $label"
+  $p = Start-Process -FilePath $file -ArgumentList $argList -PassThru @extra
+  $null = $p.Handle  # keep the handle so ExitCode is available after exit
+  if (-not $p.WaitForExit($timeoutSec * 1000)) {
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    throw "$label timed out after $timeoutSec s"
+  }
+  return $p.ExitCode
+}
+
 function Invoke-SelfTest([string]$exe, [string]$label) {
   Write-Host "== $label self-test: $exe"
   $out = Join-Path $env:RUNNER_TEMP "selftest-$label.txt"
-  $p = Start-Process -FilePath $exe -ArgumentList "--self-test", "--seconds", "5" -Wait -PassThru `
-    -RedirectStandardOutput $out -NoNewWindow
+  $code = Invoke-Bounded $exe @("--self-test", "--seconds", "5") 180 "$label self-test" `
+    @{ RedirectStandardOutput = $out; NoNewWindow = $true }
   if (Test-Path $out) { Get-Content $out | Write-Host }
   $tmp = Join-Path $env:TEMP "resona-self-test.txt"
   if (Test-Path $tmp) { Get-Content $tmp | Write-Host }
-  if ($p.ExitCode -ne 0) { throw "$label self-test failed with exit code $($p.ExitCode)" }
+  if ($code -ne 0) { throw "$label self-test failed with exit code $code" }
 }
 
 function Find-AppExe([string[]]$dirs) {
@@ -29,13 +42,13 @@ function Find-AppExe([string[]]$dirs) {
 $nsis = Get-ChildItem "$BundleDir/nsis/*-setup.exe" | Select-Object -First 1
 if (-not $nsis) { throw "no NSIS installer in $BundleDir/nsis" }
 Write-Host "Installing $($nsis.Name)"
-$p = Start-Process -FilePath $nsis.FullName -ArgumentList "/S" -Wait -PassThru
-if ($p.ExitCode -ne 0) { throw "NSIS install failed: $($p.ExitCode)" }
+$code = Invoke-Bounded $nsis.FullName @("/S") 600 "NSIS install"
+if ($code -ne 0) { throw "NSIS install failed: $code" }
 $exe = Find-AppExe @("$env:LOCALAPPDATA\Resona", "$env:LOCALAPPDATA\Programs\Resona")
 Invoke-SelfTest $exe "nsis"
 $un = Get-ChildItem (Split-Path $exe) -Filter "uninstall*.exe" | Select-Object -First 1
 if ($un) {
-  Start-Process -FilePath $un.FullName -ArgumentList "/S" -Wait
+  $null = Invoke-Bounded $un.FullName @("/S") 300 "NSIS uninstall"
   # NSIS uninstallers relaunch themselves from %TEMP% and return at once: wait for the files to go.
   for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Milliseconds 500 }
 }
@@ -57,8 +70,8 @@ $msi = Get-ChildItem "$BundleDir/msi/*.msi" | Select-Object -First 1
 if (-not $msi) { throw "no MSI in $BundleDir/msi" }
 Write-Host "Installing $($msi.Name)"
 $log = Join-Path $env:RUNNER_TEMP "msi-install.log"
-$p = Start-Process msiexec.exe -ArgumentList "/i", "`"$($msi.FullName)`"", "/qn", "/norestart", "/l*v", "`"$log`"" -Wait -PassThru
-if ($p.ExitCode -ne 0) { Get-Content $log -Tail 50 | Write-Host; throw "MSI install failed: $($p.ExitCode)" }
+$code = Invoke-Bounded msiexec.exe @("/i", "`"$($msi.FullName)`"", "/qn", "/norestart", "/l*v", "`"$log`"") 600 "MSI install"
+if ($code -ne 0) { Get-Content $log -Tail 50 | Write-Host; throw "MSI install failed: $code" }
 $dirs = @("$env:ProgramFiles\Resona", "${env:ProgramFiles(x86)}\Resona")
 $dirs += @(Get-InstallLocations "Resona")
 # The MSI's own record of its install directory.
@@ -74,5 +87,5 @@ try {
   throw
 }
 Invoke-SelfTest $exe "msi"
-Start-Process msiexec.exe -ArgumentList "/x", "`"$($msi.FullName)`"", "/qn", "/norestart" -Wait
+$null = Invoke-Bounded msiexec.exe @("/x", "`"$($msi.FullName)`"", "/qn", "/norestart") 600 "MSI uninstall"
 Write-Host "Installer smoke test passed."
