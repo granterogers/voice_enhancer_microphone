@@ -137,10 +137,10 @@
     </p>
     <Toggle
       id="set-updates"
-      label="Check for updates"
-      hint="Asks GitHub for the latest version number once a day. Nothing else is sent."
-      checked={s.check_updates}
-      onchange={(v) => app.saveSettings({ check_updates: v })}
+      label="Update automatically"
+      hint="Checks GitHub every few hours and installs new versions in the background. Nothing about you or your audio is sent."
+      checked={s.auto_update}
+      onchange={(v) => app.saveSettings({ auto_update: v })}
     />
     <div class="row">
       <button

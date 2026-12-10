@@ -28,13 +28,16 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   Battery saver), Wi-Fi-based preset switching, 10-second "Hear yourself" before/after test, live
   monitor, tray, start with Windows.
 * **Private** — no audio leaves your PC, no account, no telemetry ([privacy](docs/PRIVACY.md)).
+* **Keeps itself up to date** — checks GitHub every few hours and installs new versions in the
+  background; it restarts only when you're not in a call (Settings → *Update automatically*).
 
 ## Install
 
 1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
 2. Download **`Resona.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
    and run it. It's one portable file — no installer, no admin prompt, no DLLs or model files
-   beside it (the AI models are built in). Keep it wherever you like.
+   beside it (the AI models are built in). Keep it in a folder you can write to (Desktop,
+   Documents, Downloads…) so it can update itself.
 3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
    microphone in your call app.
 

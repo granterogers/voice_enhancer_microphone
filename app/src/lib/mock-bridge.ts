@@ -10,8 +10,8 @@ import type { Bridge, Unlisten } from "./bridge";
 import defaults from "./defaults.json";
 import { applySimple } from "./format";
 import type {
-  EngineParams,
   Endpoint,
+  EngineParams,
   GateState,
   HostStatus,
   LatencyReport,
@@ -19,6 +19,7 @@ import type {
   Settings,
   Snapshot,
   UiMeters,
+  UpdateInfo,
 } from "./types";
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -34,7 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   start_minimized: false,
   close_to_tray: true,
   ssid_rules: [],
-  check_updates: false,
+  auto_update: true,
   suggest_speaker_mode: true,
 };
 
@@ -100,6 +101,11 @@ export function createMockBridge(): Bridge {
   let calib: HostStatus["calibration"] = "idle";
   const cableMissing = q.get("cable") === "0";
   const idle = q.get("idle") === "1";
+  // ?update=0.9.0 (found, not installed) or ?update=0.9.0-ready (installed, restart pending).
+  const updateQ = q.get("update");
+  const update: UpdateInfo | null = updateQ
+    ? { version: updateQ.replace(/-ready$/, ""), ready: updateQ.endsWith("-ready") }
+    : null;
   const meterCbs = new Set<(m: UiMeters) => void>();
   const statusCbs = new Set<(s: HostStatus) => void>();
   const paramCbs = new Set<(p: EngineParams, id: string) => void>();
@@ -216,6 +222,7 @@ export function createMockBridge(): Bridge {
         devices: clone(DEVICES),
         status: status(),
         latency: latency(),
+        update,
       };
     },
     async setParams(p) {
@@ -318,6 +325,9 @@ export function createMockBridge(): Bridge {
     },
     async openUrl(url) {
       window.open(url, "_blank", "noopener");
+    },
+    async restartForUpdate() {
+      location.reload();
     },
     onMeters(cb): Unlisten {
       meterCbs.add(cb);

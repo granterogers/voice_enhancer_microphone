@@ -30,11 +30,19 @@
     <Icon name="alert" />
     <div>{app.status.error}</div>
   </div>
+{:else if app.update?.ready}
+  <div class="banner info" role="status">
+    <Icon name="download" />
+    <div>
+      Resona {app.update.version} is installed and starts next time.
+      <button class="link" onclick={() => app.bridge?.restartForUpdate()}>Restart now</button>
+    </div>
+  </div>
 {:else if app.update}
   <div class="banner info" role="status">
     <Icon name="download" />
     <div>
-      Resona {app.update} is available.
+      Resona {app.update.version} is available.
       <button class="link" onclick={() => app.bridge?.openUrl(releasesUrl)}>Get it</button>
     </div>
   </div>

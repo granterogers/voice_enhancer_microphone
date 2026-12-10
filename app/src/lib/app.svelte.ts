@@ -6,14 +6,15 @@ import defaults from "./defaults.json";
 import { applySimple, jsonEqual, simpleFromParams } from "./format";
 import { DEFAULT_SETTINGS } from "./mock-bridge";
 import type {
-  EngineParams,
   Endpoint,
+  EngineParams,
   HostStatus,
   LatencyReport,
   Preset,
   Settings,
   SimpleControls,
   UiMeters,
+  UpdateInfo,
 } from "./types";
 
 export type Dialog = null | "settings" | "calibrate" | "hear" | "save-preset" | "about";
@@ -54,8 +55,8 @@ class AppState {
   latestMeters: UiMeters = SILENT_METERS;
   dialog = $state<Dialog>(null);
   toast = $state<string | null>(null);
-  /** Newer release version, if the optional update check found one. */
-  update = $state<string | null>(null);
+  /** A newer release the background updater found or installed. */
+  update = $state<UpdateInfo | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private pending: EngineParams | null = null;
   private flushing = false;
@@ -82,6 +83,7 @@ class AppState {
       this.devices = s.devices;
       this.status = s.status;
       this.latency = s.latency;
+      this.update = s.update ?? null;
       bridge.onMeters((m) => {
         this.latestMeters = m;
         this.meters = m;
@@ -91,7 +93,7 @@ class AppState {
         this.params = p;
         this.settings.active_preset = id;
       });
-      bridge.onUpdate((v) => (this.update = v));
+      bridge.onUpdate((u) => (this.update = u));
       this.ready = true;
     } catch (e) {
       this.error = String(e);

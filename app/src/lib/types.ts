@@ -171,11 +171,17 @@ export interface Settings {
   start_minimized: boolean;
   close_to_tray: boolean;
   ssid_rules: SsidRule[];
-  check_updates: boolean;
+  auto_update: boolean;
   suggest_speaker_mode: boolean;
 }
 
 /** Everything the UI needs at start-up. */
+/** A newer release: `ready` once it has been installed and takes effect at the next start. */
+export interface UpdateInfo {
+  version: string;
+  ready: boolean;
+}
+
 export interface Snapshot {
   version: string;
   params: EngineParams;
@@ -184,4 +190,5 @@ export interface Snapshot {
   devices: Endpoint[];
   status: HostStatus;
   latency: LatencyReport;
+  update: UpdateInfo | null;
 }

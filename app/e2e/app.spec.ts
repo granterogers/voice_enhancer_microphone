@@ -104,6 +104,19 @@ test.describe("simple view", () => {
     await axe(page, "cable banner");
     await page.screenshot({ path: `${SHOTS}/cable-missing.png` });
   });
+
+  test("an installed update offers a restart; a found one a download", async ({ page }) => {
+    await ready(page, "?update=0.9.0-ready");
+    const banner = page.getByRole("status").filter({ hasText: "Resona 0.9.0" });
+    await expect(banner).toContainText("is installed and starts next time");
+    await expect(banner.getByRole("button", { name: "Restart now" })).toBeVisible();
+    await axe(page, "update banner");
+    await page.screenshot({ path: `${SHOTS}/update-ready.png` });
+    await ready(page, "?update=0.9.0");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Resona 0.9.0 is available" }),
+    ).toBeVisible();
+  });
 });
 
 test.describe("advanced", () => {

@@ -16,10 +16,19 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
+use update::UpdateInfo;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_API: &str =
-    "https://api.github.com/repos/granterogers/voice_enhancer_microphone/releases/latest";
+mod update;
+pub use update::wait_for_previous;
+
+const VERSION: &str = update::VERSION;
+/// First update check after start-up, then the interval between checks (and after a failure).
+const UPDATE_FIRST: Duration = Duration::from_secs(90);
+const UPDATE_EVERY: Duration = Duration::from_secs(6 * 3600);
+const UPDATE_RETRY: Duration = Duration::from_secs(3600);
+/// An installed update restarts the app by itself only after this long with Resona in the tray
+/// and no call app using its microphone.
+const QUIET_BEFORE_RESTART: Duration = Duration::from_secs(120);
 /// The only URLs the UI may ask the host to open.
 const URL_ALLOW: [&str; 2] = [
     "https://vb-audio.com/",
@@ -38,6 +47,19 @@ pub struct AppState {
     inner: Mutex<Inner>,
     dir: PathBuf,
     tray_mute: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    updater: Updater,
+}
+
+/// Background self-update state (see `update.rs`).
+struct Updater {
+    /// The exe path at start-up: where the new version lands, and what to relaunch.
+    exe: Option<PathBuf>,
+    staging: PathBuf,
+    busy: AtomicBool,
+    /// The last cycle failed (network, download or install): try again sooner.
+    failed: AtomicBool,
+    restarting: AtomicBool,
+    info: Mutex<Option<UpdateInfo>>,
 }
 
 #[derive(Serialize)]
@@ -49,6 +71,7 @@ struct Snapshot {
     devices: Vec<Endpoint>,
     status: HostStatus,
     latency: LatencyReport,
+    update: Option<UpdateInfo>,
 }
 
 type R<T> = Result<T, String>;
@@ -124,6 +147,7 @@ fn snapshot(state: State<'_, AppState>) -> Snapshot {
         devices: state.host.devices(),
         status: state.host.status(),
         latency: state.host.latency(),
+        update: state.updater.info.lock().unwrap().clone(),
     }
 }
 
@@ -297,6 +321,16 @@ fn export_diagnostics(app: AppHandle, state: State<'_, AppState>) -> R<String> {
     Ok(path.display().to_string())
 }
 
+/// "Restart now" on the update banner: start the installed version and exit.
+#[tauri::command]
+fn restart_for_update(app: AppHandle, state: State<'_, AppState>) -> R<()> {
+    let ready = matches!(&*state.updater.info.lock().unwrap(), Some(i) if i.ready);
+    if !ready {
+        return Err("no update is installed".into());
+    }
+    relaunch_updated(&app, false).map_err(e2s)
+}
+
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> R<()> {
     if !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
@@ -399,7 +433,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Meters at ~30 Hz, status at 1 Hz, SSID every 5 s, params persisted every 2 s when changed,
-/// and (if enabled) one update check a day.
+/// and (if enabled) an update check every few hours.
 fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
     std::thread::Builder::new()
         .name("resona-ui-pump".into())
@@ -408,7 +442,9 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
             let mut last_status = Instant::now() - Duration::from_secs(10);
             let mut last_ssid = Instant::now() - Duration::from_secs(60);
             let mut last_save = Instant::now();
-            let mut last_update: Option<Instant> = None;
+            let started = Instant::now();
+            let mut next_update = started + UPDATE_FIRST;
+            let mut quiet_since: Option<Instant> = None;
             let mut cur_ssid: Option<String> = None;
             while !stop.load(Ordering::Acquire) {
                 if let Some(m) = state.host.poll_meters() {
@@ -455,19 +491,42 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                         }
                     }
                 }
-                let want_update = state.inner.lock().unwrap().settings.check_updates;
-                if want_update
-                    && last_update
-                        .map(|t| t.elapsed() > Duration::from_secs(86_400))
-                        .unwrap_or(true)
+                if state.updater.failed.swap(false, Ordering::AcqRel) {
+                    next_update = next_update.min(Instant::now() + UPDATE_RETRY);
+                }
+                let auto_update = state.inner.lock().unwrap().settings.auto_update;
+                if auto_update
+                    && Instant::now() >= next_update
+                    && !state.updater.busy.swap(true, Ordering::AcqRel)
                 {
-                    last_update = Some(Instant::now());
+                    next_update = Instant::now() + UPDATE_EVERY;
                     let app2 = app.clone();
-                    std::thread::spawn(move || {
-                        if let Some(v) = check_update() {
-                            let _ = app2.emit("update", v);
+                    std::thread::Builder::new()
+                        .name("resona-update".into())
+                        .spawn(move || run_update(&app2))
+                        .ok();
+                }
+                // An installed update takes over at a quiet moment: window in the tray and no
+                // call app recording from Resona's microphone for a couple of minutes.
+                if last_status.elapsed() < Duration::from_millis(40) {
+                    let ready = matches!(&*state.updater.info.lock().unwrap(), Some(i) if i.ready);
+                    let hidden = app
+                        .get_webview_window("main")
+                        .and_then(|w| w.is_visible().ok())
+                        .map(|v| !v)
+                        .unwrap_or(false);
+                    let quiet = ready && hidden && state.host.status().live_in.is_empty();
+                    match (quiet, quiet_since) {
+                        (false, _) => quiet_since = None,
+                        (true, None) => quiet_since = Some(Instant::now()),
+                        (true, Some(t)) if t.elapsed() >= QUIET_BEFORE_RESTART => {
+                            quiet_since = None;
+                            if let Err(e) = relaunch_updated(&app, true) {
+                                log::warn!("update restart failed: {e}");
+                            }
                         }
-                    });
+                        _ => {}
+                    }
                 }
                 std::thread::sleep(Duration::from_millis(33));
             }
@@ -475,38 +534,79 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
         .expect("spawn ui pump");
 }
 
-/// The single optional network call (docs/PRIVACY.md): the latest release tag, nothing sent but
-/// a generic User-Agent.
-fn check_update() -> Option<String> {
-    let tls = native_tls::TlsConnector::new().ok()?;
-    let agent = ureq::AgentBuilder::new()
-        .tls_connector(Arc::new(tls))
-        .timeout(Duration::from_secs(10))
-        .build();
-    let v: serde_json::Value = agent
-        .get(RELEASES_API)
-        .set("User-Agent", "Resona-update-check")
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .ok()?
-        .into_json()
-        .ok()?;
-    let tag = v
-        .get("tag_name")?
-        .as_str()?
-        .trim_start_matches('v')
-        .to_string();
-    (version_newer(&tag, VERSION)).then_some(tag)
+/// One update cycle (on the `resona-update` thread): check, then download, verify and install.
+/// A newer version that can't be installed here is still announced so the user can fetch it.
+fn run_update(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let u = &state.updater;
+    let announce = |info: UpdateInfo| {
+        *u.info.lock().unwrap() = Some(info.clone());
+        let _ = app.emit("update", info);
+    };
+    let already = u.info.lock().unwrap().clone();
+    match update::check() {
+        Ok(Some(r))
+            if already
+                .as_ref()
+                .is_some_and(|i| i.ready && i.version == r.version) => {}
+        Ok(Some(r)) => {
+            let can_install = update::supported() && u.exe.is_some() && r.url.is_some();
+            if can_install {
+                log::info!("installing Resona {}", r.version);
+                match update::install(&r, &u.staging) {
+                    Ok(()) => {
+                        log::info!(
+                            "Resona {} installed; it starts at the next launch",
+                            r.version
+                        );
+                        announce(UpdateInfo {
+                            version: r.version,
+                            ready: true,
+                        });
+                    }
+                    Err(e) => {
+                        log::warn!("update to {} failed: {e:#}", r.version);
+                        u.failed.store(true, Ordering::Release);
+                        announce(UpdateInfo {
+                            version: r.version,
+                            ready: false,
+                        });
+                    }
+                }
+            } else {
+                announce(UpdateInfo {
+                    version: r.version,
+                    ready: false,
+                });
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            log::info!("update check failed: {e:#}");
+            u.failed.store(true, Ordering::Release);
+        }
+    }
+    u.busy.store(false, Ordering::Release);
 }
 
-fn version_newer(a: &str, b: &str) -> bool {
-    let parse = |s: &str| -> Vec<u64> {
-        s.split(['.', '-'])
-            .take(3)
-            .map(|x| x.parse().unwrap_or(0))
-            .collect()
-    };
-    parse(a) > parse(b)
+/// Start the installed version (it waits for this process to exit) and quit.
+fn relaunch_updated(app: &AppHandle, hidden: bool) -> anyhow::Result<()> {
+    let state = app.state::<AppState>();
+    let exe = state
+        .updater
+        .exe
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("executable path unknown"))?;
+    if state.updater.restarting.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    if let Err(e) = update::relaunch(&exe, hidden) {
+        state.updater.restarting.store(false, Ordering::Release);
+        return Err(e.into());
+    }
+    state.host.shutdown();
+    app.exit(0);
+    Ok(())
 }
 
 fn load_params(dir: &std::path::Path, settings: &Settings, presets: &PresetStore) -> EngineParams {
@@ -545,6 +645,28 @@ pub fn self_test(args: &[String]) -> i32 {
     }
 }
 
+/// `resona --apply-update <exe>`: replace this exe with `<exe>` the way a background update does
+/// (used by the CI smoke test). Exit 0 on success.
+pub fn apply_update_cli(args: &[String]) -> i32 {
+    let Some(path) = args
+        .iter()
+        .position(|a| a == "--apply-update")
+        .and_then(|i| args.get(i + 1))
+    else {
+        return 2;
+    };
+    match update::apply_local(std::path::Path::new(path)) {
+        Ok(()) => {
+            println!("replaced with {path}");
+            0
+        }
+        Err(e) => {
+            println!("update failed: {e:#}");
+            1
+        }
+    }
+}
+
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let minimized = std::env::args().any(|a| a == "--minimized");
@@ -564,6 +686,10 @@ pub fn run() {
         .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let local = app
+                .path()
+                .app_local_data_dir()
+                .unwrap_or_else(|_| dir.clone());
             let settings = Settings::load(&dir);
             let presets = PresetStore::open(dir.join("presets"));
             let params = load_params(&dir, &settings, &presets);
@@ -593,6 +719,14 @@ pub fn run() {
                 }),
                 dir,
                 tray_mute: Mutex::new(None),
+                updater: Updater {
+                    exe: std::env::current_exe().ok(),
+                    staging: update::staging_dir(&local),
+                    busy: AtomicBool::new(false),
+                    failed: AtomicBool::new(false),
+                    restarting: AtomicBool::new(false),
+                    info: Mutex::new(None),
+                },
             });
             build_tray(app.handle())?;
             spawn_pumps(app.handle().clone(), stop2.clone());
@@ -639,6 +773,7 @@ pub fn run() {
             discard_recording,
             export_diagnostics,
             open_url,
+            restart_for_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Resona")
@@ -650,15 +785,4 @@ pub fn run() {
                 }
             }
         });
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn versions_compare() {
-        assert!(super::version_newer("0.2.0", "0.1.9"));
-        assert!(super::version_newer("1.0.0", "0.9.9"));
-        assert!(!super::version_newer("0.1.0", "0.1.0"));
-        assert!(!super::version_newer("0.1.0-beta", "0.1.0"));
-    }
 }

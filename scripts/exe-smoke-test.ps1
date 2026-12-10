@@ -1,6 +1,7 @@
 # Checks that Resona.exe is a true single-file app: copies it alone into an empty folder, checks it
-# imports only DLLs that ship with Windows, runs its --self-test there, and checks it wrote nothing
-# beside itself. Used by CI on windows-latest (no microphone, no VB-CABLE: the device check passes).
+# imports only DLLs that ship with Windows, runs its --self-test there, checks it wrote nothing
+# beside itself, and that a self-update leaves nothing behind either. Used by CI on windows-latest
+# (no microphone, no VB-CABLE: the device check passes).
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = "Stop"
 
@@ -50,4 +51,28 @@ if ($code -ne 0) { throw "self-test failed with exit code $code" }
 # 3. Nothing was unpacked or written beside the exe.
 $extra = Get-ChildItem $dir -Force | Where-Object { $_.Name -ne "Resona.exe" }
 if ($extra) { throw "files appeared beside Resona.exe: $($extra.Name -join ', ')" }
+
+# 4. Self-update: replace the exe with a staged copy the way a background update does (the
+#    staged exe must pass its own self-test first), then check the folder again and that the
+#    replaced exe still works.
+$stage = Join-Path $env:RUNNER_TEMP "resona-stage"
+New-Item -ItemType Directory -Force $stage | Out-Null
+$staged = Join-Path $stage "Resona-staged.exe"
+Copy-Item $Exe $staged
+$out = Join-Path $env:RUNNER_TEMP "apply-update.txt"
+$code = Invoke-Bounded $app @("--apply-update", "`"$staged`"") 180 "apply update" `
+  @{ RedirectStandardOutput = $out; NoNewWindow = $true; WorkingDirectory = $dir }
+if (Test-Path $out) { Get-Content $out | Write-Host }
+if ($code -ne 0) { throw "apply update failed with exit code $code" }
+# The old copy is moved aside and deleted once the process that ran it has exited.
+for ($i = 0; $i -lt 40; $i++) {
+  $extra = Get-ChildItem $dir -Force | Where-Object { $_.Name -ne "Resona.exe" }
+  if (-not $extra) { break }
+  Start-Sleep -Milliseconds 500
+}
+if ($extra) { throw "files left beside Resona.exe after an update: $($extra.Name -join ', ')" }
+$code = Invoke-Bounded $app @("--self-test", "--seconds", "2") 180 "self-test after update" `
+  @{ RedirectStandardOutput = $out; NoNewWindow = $true; WorkingDirectory = $dir }
+Get-Content $out | Write-Host
+if ($code -ne 0) { throw "self-test after update failed with exit code $code" }
 Write-Host "Standalone exe smoke test passed."
