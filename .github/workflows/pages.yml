@@ -89,3 +89,17 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  installer-live:
+    # After each deploy, run the published one-liner exactly as a user would.
+    name: Live one-line installer works
+    if: github.event_name != 'pull_request'
+    needs: deploy
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
+        shell: powershell
+        run: ./scripts/installer-test.ps1 -Url https://granterogers.github.io/voice_enhancer_microphone/install.ps1
+

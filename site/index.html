@@ -87,6 +87,20 @@
             x64 · one file, no install · needs the free
             <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver
           </p>
+          <div class="cmd" role="group" aria-labelledby="cmd-label">
+            <span class="cmd-label" id="cmd-label"
+              >Or install from PowerShell, no admin needed:</span
+            >
+            <div class="cmd-row">
+              <code id="install-cmd" tabindex="0"
+                >irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 |
+                iex</code
+              >
+              <button type="button" class="cmd-copy" id="copy-cmd" data-copy-target="install-cmd">
+                Copy
+              </button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -236,11 +250,13 @@
               </p>
             </li>
             <li>
-              <h3>Download and run Resona.exe</h3>
+              <h3>Install Resona</h3>
               <p>
-                It's a single file: no installer, nothing to unpack. Keep it anywhere and run it.
-                Windows may say "Windows protected your PC" because the app isn't code-signed yet:
-                choose <strong>More info → Run anyway</strong>.
+                Paste the PowerShell command above: it downloads the latest Resona.exe, checks its
+                fingerprint, adds it to the Start menu and starts it. Or download Resona.exe and run
+                it; it's a single file, nothing to unpack. A browser download may show "Windows
+                protected your PC" because the app isn't code-signed yet: choose
+                <strong>More info → Run anyway</strong>.
               </p>
             </li>
             <li>

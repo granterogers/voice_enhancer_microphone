@@ -35,6 +35,21 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 
 ## Install
 
+**One command** (PowerShell, no admin):
+
+```powershell
+irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
+```
+
+It downloads the latest `Resona.exe`, checks its SHA-256 against the release notes and GitHub's
+own digest, puts it in `%LOCALAPPDATA%\Programs\Resona`, adds a Start menu shortcut and starts it.
+Run it again any time to repair or update; from then on Resona keeps itself up to date. From
+Command Prompt: `powershell -c "irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex"`. Install
+**[VB-CABLE](https://vb-audio.com/Cable/)** too if you haven't (the installer tells you if it's
+missing). To remove it: `& ([scriptblock]::Create((irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1))) -Uninstall`.
+
+**Or by hand:**
+
 1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
 2. Download **`Resona.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
    and run it. It's one portable file — no installer, no admin prompt, no DLLs or model files
@@ -43,11 +58,14 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
    microphone in your call app.
 
-**SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so the first run
-shows "Windows protected your PC — unknown publisher". Choose **More info → Run anyway**. The release
-notes list the SHA-256 of `Resona.exe`; check with `Get-FileHash .\Resona.exe` in PowerShell.
+**SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so a copy
+downloaded with a browser shows "Windows protected your PC — unknown publisher" on first run.
+Choose **More info → Run anyway**. The one-line install doesn't get this prompt, because files
+PowerShell downloads aren't marked as coming from the internet. (With *Smart App Control* turned on,
+Windows blocks unsigned apps however they arrive; signing fixes that.) The release notes list the
+SHA-256 of `Resona.exe`; check with `Get-FileHash .\Resona.exe` in PowerShell.
 
-**Removing it:** turn off *Start with Windows* in Settings, then delete `Resona.exe`. Your settings
+**Removing it:** if you used the one-line install, run its `-Uninstall` command above. Otherwise turn off *Start with Windows* in Settings, then delete `Resona.exe`. Your settings
 live in `%APPDATA%\app.resona.desktop` (delete that folder too to remove them). If you move the exe,
 toggle *Start with Windows* off and on so it points at the new location.
 

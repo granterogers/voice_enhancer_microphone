@@ -13,6 +13,8 @@ Resona processes your voice **entirely on your computer**.
   against the SHA-256 in the release notes and must pass its own self-test before it replaces
   the app. Turn the setting off and Resona makes no network requests at all.
   Downloads are staged in `%LOCALAPPDATA%\app.resona.desktop\update\` and removed afterwards.
+* **The one-line installer** (`install.ps1`) makes the same two requests (GitHub's release API
+  and the `Resona.exe` download) and nothing else.
 * **Recordings stay in memory.** The 10-second "Hear yourself" test keeps audio in RAM only and
   discards it when you close the panel. Nothing is written to disk. Live monitor plays to your
   own speakers/headphones only. The "Listen as" call simulations (Opus, phone line) run on your
