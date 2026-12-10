@@ -59,7 +59,7 @@ jobs:
     name: Eval report
     needs: plan
     if: needs.plan.outputs.publish == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # espeak-ng (eval speech) isn't installable on the 26.04 image yet
     steps:
       - uses: actions/checkout@v4
         with:
