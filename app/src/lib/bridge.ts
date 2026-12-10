@@ -3,6 +3,7 @@
 // website demo) by a simulated host (mock-bridge.ts) so the whole UI can be exercised without audio.
 
 import type {
+  Endpoint,
   EngineParams,
   HostStatus,
   LatencyReport,
@@ -11,7 +12,7 @@ import type {
   SimpleControls,
   Snapshot,
   UiMeters,
-  Endpoint,
+  UpdateInfo,
 } from "./types";
 
 export type Unlisten = () => void;
@@ -40,12 +41,14 @@ export interface Bridge {
   setMonitor(on: boolean): Promise<void>;
   exportDiagnostics(): Promise<string>;
   openUrl(url: string): Promise<void>;
+  /** Start the installed update now (only once `UpdateInfo.ready`). */
+  restartForUpdate(): Promise<void>;
   onMeters(cb: (m: UiMeters) => void): Unlisten;
   onStatus(cb: (s: HostStatus) => void): Unlisten;
   /** Params changed by the host (hotkey, tray, SSID rule). */
   onParams(cb: (p: EngineParams, presetId: string) => void): Unlisten;
-  /** A newer release exists (only when "Check for updates" is on). */
-  onUpdate(cb: (version: string) => void): Unlisten;
+  /** A newer release was found or installed (only when "Update automatically" is on). */
+  onUpdate(cb: (u: UpdateInfo) => void): Unlisten;
 }
 
 export function isTauri(): boolean {

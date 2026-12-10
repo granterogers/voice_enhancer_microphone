@@ -4,11 +4,15 @@ Resona processes your voice **entirely on your computer**.
 
 * **No audio ever leaves the machine.** Capture, noise removal, voice detection and the voice
   chain all run locally. There is no cloud processing and no account.
-* **No telemetry, analytics or crash reporting.** Resona makes no network requests on its own.
-* **One optional network call:** "Check for updates" (off by default; on only if you turn it on
-  in Settings, then at most once a day). It fetches the latest release metadata from GitHub
-  Releases and sends nothing about you beyond what any HTTPS request carries (IP address, user
-  agent). Installing an update is always your choice.
+* **No telemetry, analytics or crash reporting.**
+* **Automatic updates are the only network use.** With *Update automatically* on (the default;
+  Settings → Privacy), Resona asks GitHub for the latest release about 90 seconds after it starts
+  and every 6 hours after that. When there's a newer version it downloads `Resona.exe` from this
+  project's GitHub Releases. These requests send nothing about you beyond what any HTTPS request
+  carries (IP address, a generic `Resona-update-check` user agent). The download is checked
+  against the SHA-256 in the release notes and must pass its own self-test before it replaces
+  the app. Turn the setting off and Resona makes no network requests at all.
+  Downloads are staged in `%LOCALAPPDATA%\app.resona.desktop\update\` and removed afterwards.
 * **Recordings stay in memory.** The 10-second "Hear yourself" test keeps audio in RAM only and
   discards it when you close the panel. Nothing is written to disk. Live monitor plays to your
   own speakers/headphones only.

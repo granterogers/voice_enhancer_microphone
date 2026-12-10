@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Bridge, Unlisten } from "./bridge";
-import type { EngineParams, HostStatus, UiMeters } from "./types";
+import type { EngineParams, HostStatus, UiMeters, UpdateInfo } from "./types";
 
 function sub<T>(event: string, cb: (p: T) => void): Unlisten {
   let un: (() => void) | null = null;
@@ -40,10 +40,11 @@ export function createTauriBridge(): Bridge {
     setMonitor: (on) => invoke("set_monitor", { on }),
     exportDiagnostics: () => invoke("export_diagnostics"),
     openUrl: (url) => invoke("open_url", { url }),
+    restartForUpdate: () => invoke("restart_for_update"),
     onMeters: (cb) => sub<UiMeters>("meters", cb),
     onStatus: (cb) => sub<HostStatus>("status", cb),
     onParams: (cb) =>
       sub<{ params: EngineParams; preset_id: string }>("params", (p) => cb(p.params, p.preset_id)),
-    onUpdate: (cb) => sub<string>("update", cb),
+    onUpdate: (cb) => sub<UpdateInfo>("update", cb),
   };
 }

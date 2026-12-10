@@ -63,7 +63,11 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 5.3 | Start with Windows on; reboot | Resona starts in the tray (no window) and processes audio |
 | 5.4 | Close the window (×) | Keeps running in the tray; Quit from the tray exits |
 | 5.5 | Export diagnostics | JSON in Downloads; contains no audio, includes device names and timings |
-| 5.6 | Check for updates on (with network) | No other network traffic (verify with Resource Monitor) |
+| 5.6 | Update automatically on (with network) | Only api.github.com / github.com release traffic (verify with Resource Monitor) |
+| 5.7 | Run an older `Resona.exe` while a newer release exists; wait ~2 min | Banner "Resona x.y.z is installed and starts next time"; the folder still holds only `Resona.exe` |
+| 5.8 | Restart now | Resona comes back on the new version (Settings → About) with settings intact |
+| 5.9 | Older exe again; close to tray; no call running; wait ~5 min | Restarts itself on the new version, stays in the tray |
+| 5.10 | Same, but with a Teams/Zoom call using CABLE Output | No restart during the call; it restarts ~2 min after the call ends |
 
 ## 6. Accessibility
 

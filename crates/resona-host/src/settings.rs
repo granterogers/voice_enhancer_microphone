@@ -23,8 +23,9 @@ pub struct Settings {
     pub start_minimized: bool,
     pub close_to_tray: bool,
     pub ssid_rules: Vec<SsidRule>,
-    /// Off by default: the only network call Resona can make (see docs/PRIVACY.md).
-    pub check_updates: bool,
+    /// Check GitHub every few hours and install newer releases in the background — the only
+    /// network calls Resona makes (see docs/PRIVACY.md). On by default; off means no network use.
+    pub auto_update: bool,
     pub suggest_speaker_mode: bool,
 }
 
@@ -41,7 +42,7 @@ impl Default for Settings {
             start_minimized: false,
             close_to_tray: true,
             ssid_rules: Vec::new(),
-            check_updates: false,
+            auto_update: true,
             suggest_speaker_mode: true,
         }
     }
