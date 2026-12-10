@@ -2,6 +2,7 @@
 //! UI (status, meters, calibration, record/playback, monitor). Everything here runs on non-audio
 //! threads; the audio thread only ever sees the engine wrapped in a [`Tapped`].
 
+use crate::callsim::{CallSim, ListenAs};
 use crate::meters::{MeterAggregator, UiMeters};
 use crate::tap::Tapped;
 use resona_engine::{
@@ -10,6 +11,7 @@ use resona_engine::{
 };
 use resona_wasapi::{Endpoint, LiveSession};
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -54,6 +56,13 @@ pub struct HostStatus {
     pub ssid: Option<String>,
     pub recording: RecordingState,
     pub monitor: bool,
+    /// How the monitor and "Hear yourself" playback are rendered (a call simulation or direct).
+    pub listen_as: ListenAs,
+    /// Extra delay before you hear yourself in the live monitor.
+    pub monitor_delay_ms: u32,
+    /// Roughly how long after you speak you hear it in the monitor: engine + I/O + call
+    /// simulation + the chosen delay + the output buffer.
+    pub monitor_latency_ms: f32,
 }
 
 /// Which audio backend to run.
@@ -144,13 +153,83 @@ fn null_player(mut rx: rtrb::Consumer<f32>, stop: &AtomicBool) {
     }
 }
 
+/// Longest monitor delay (a "say it, then hear it back" loop).
+pub const MAX_MONITOR_DELAY_MS: u32 = 5_000;
+/// The monitor never lets more than this much audio queue for the headphones beyond the chosen
+/// delay (clock drift between mic and headphones would otherwise make it creep later).
+const MONITOR_MAX_QUEUE: usize = 48 * 80;
+/// Output buffering of the monitor device, for the latency estimate.
+const MONITOR_OUTPUT_MS: f32 = 20.0;
+
 struct TapCtl {
     rec: RecordingState,
     before: Vec<f32>,
     after: Vec<f32>,
+    /// What "Hear yourself" plays: the chosen take rendered through `listen`, and the position.
     play: Option<(bool, usize)>,
+    play_src: Vec<f32>,
     monitor: bool,
     player: Option<Player>,
+    listen: ListenAs,
+    delay_ms: u32,
+    /// Monitor path: call simulation, then the delay line.
+    sim: Option<CallSim>,
+    delay: VecDeque<f32>,
+    block: Vec<f32>,
+    sim_out: Vec<f32>,
+}
+
+impl TapCtl {
+    fn new() -> Self {
+        Self {
+            rec: RecordingState::Idle,
+            before: Vec::new(),
+            after: Vec::new(),
+            play: None,
+            play_src: Vec::new(),
+            monitor: false,
+            player: None,
+            listen: ListenAs::Direct,
+            delay_ms: 0,
+            sim: None,
+            delay: VecDeque::with_capacity(48 * MAX_MONITOR_DELAY_MS as usize + 4_800),
+            block: Vec::with_capacity(4_800),
+            sim_out: Vec::with_capacity(9_600),
+        }
+    }
+
+    /// Monitor audio from this pass of the tap worker: simulate, delay, hand to the headphones.
+    fn feed_monitor(&mut self) {
+        self.sim_out.clear();
+        match self.sim.as_mut() {
+            Some(sim) => sim.process(&self.block, &mut self.sim_out),
+            None => self.sim_out.extend_from_slice(&self.block),
+        }
+        self.delay.extend(self.sim_out.iter().copied());
+        let keep = self.delay_ms as usize * 48;
+        while self.delay.len() > keep {
+            let v = self.delay.pop_front().unwrap_or(0.0);
+            if let Some(p) = self.player.as_mut() {
+                if p.capacity - p.tx.slots() < MONITOR_MAX_QUEUE {
+                    let _ = p.tx.push(v);
+                }
+            }
+        }
+    }
+
+    fn render_take(&self, after: bool) -> Vec<f32> {
+        let src = if after { &self.after } else { &self.before };
+        match CallSim::new(self.listen) {
+            Ok(mut sim) if self.listen != ListenAs::Direct => {
+                let mut out = Vec::with_capacity(src.len() + 960);
+                for block in src.chunks(480) {
+                    sim.process(block, &mut out);
+                }
+                out
+            }
+            _ => src.clone(),
+        }
+    }
 }
 
 pub struct AudioHost {
@@ -189,14 +268,7 @@ impl AudioHost {
             last_error: Mutex::new(None),
             meters: Mutex::new((meters, MeterAggregator::default())),
             tap_on,
-            tap: Arc::new(Mutex::new(TapCtl {
-                rec: RecordingState::Idle,
-                before: Vec::new(),
-                after: Vec::new(),
-                play: None,
-                monitor: false,
-                player: None,
-            })),
+            tap: Arc::new(Mutex::new(TapCtl::new())),
             tap_stop: Arc::new(AtomicBool::new(false)),
             tap_thread: Mutex::new(None),
             ssid: Mutex::new(None),
@@ -366,6 +438,9 @@ impl AudioHost {
             ssid: self.ssid.lock().unwrap().clone(),
             recording: tap.rec,
             monitor: tap.monitor,
+            listen_as: tap.listen,
+            monitor_delay_ms: tap.delay_ms,
+            monitor_latency_ms: 0.0,
         };
         if let Some(r) = run.as_ref() {
             match &r.info {
@@ -390,6 +465,11 @@ impl AudioHost {
                 }
             }
         }
+        s.monitor_latency_ms = s.latency_ms
+            + s.io_latency_ms / 2.0
+            + s.listen_as.latency_ms()
+            + s.monitor_delay_ms as f32
+            + MONITOR_OUTPUT_MS;
         s
     }
 
@@ -429,8 +509,10 @@ impl AudioHost {
             .name("resona-tap".into())
             .spawn(move || {
                 let mut scratch: Vec<f32> = Vec::with_capacity(48_000);
+                let mut fast = false;
                 while !stop.load(Ordering::Acquire) {
-                    std::thread::sleep(Duration::from_millis(10));
+                    // Poll quickly while monitoring so you hear yourself as early as possible.
+                    std::thread::sleep(Duration::from_millis(if fast { 2 } else { 10 }));
                     let mut g = tap.lock().unwrap();
                     let c = &mut *g;
                     let n = rx.slots() & !1;
@@ -440,25 +522,28 @@ impl AudioHost {
                         scratch.extend_from_slice(a);
                         scratch.extend_from_slice(b);
                         chunk.commit_all();
+                        c.block.clear();
                         for pair in scratch.chunks_exact(2) {
                             if c.rec == RecordingState::Recording {
                                 c.before.push(pair[0]);
                                 c.after.push(pair[1]);
                             }
                             if c.monitor {
-                                if let Some(p) = c.player.as_mut() {
-                                    let _ = p.tx.push(pair[1]);
-                                }
+                                c.block.push(pair[1]);
                             }
                         }
+                        if c.monitor {
+                            c.feed_monitor();
+                        }
                     }
+                    fast = c.monitor;
                     if c.rec == RecordingState::Recording && c.after.len() >= RECORD_SAMPLES {
                         c.before.truncate(RECORD_SAMPLES);
                         c.after.truncate(RECORD_SAMPLES);
                         c.rec = RecordingState::Ready;
                     }
                     if let Some((after, pos)) = c.play {
-                        let src = if after { &c.after } else { &c.before };
+                        let src = &c.play_src;
                         if c.player.is_none() {
                             c.player = Some(Player::open(demo));
                         }
@@ -503,6 +588,7 @@ impl AudioHost {
             matches!(c.rec, RecordingState::Ready | RecordingState::Playing),
             "nothing recorded yet"
         );
+        c.play_src = c.render_take(after);
         c.play = Some((after, 0));
         c.rec = RecordingState::Playing;
         Ok(())
@@ -518,9 +604,32 @@ impl AudioHost {
         }
     }
 
+    /// How the monitor and playback sound (`ListenAs`) and the monitor's extra delay.
+    pub fn set_listen(&self, listen: ListenAs, delay_ms: u32) {
+        let mut c = self.tap.lock().unwrap();
+        let delay_ms = delay_ms.min(MAX_MONITOR_DELAY_MS);
+        if c.listen != listen || c.sim.is_none() {
+            c.listen = listen;
+            c.sim = match listen {
+                ListenAs::Direct => None,
+                l => CallSim::new(l)
+                    .map_err(|e| log::warn!("call simulation unavailable: {e:#}"))
+                    .ok(),
+            };
+        }
+        c.delay_ms = delay_ms;
+        let keep = delay_ms as usize * 48;
+        while c.delay.len() > keep {
+            c.delay.pop_front();
+        }
+    }
+
     pub fn set_monitor(&self, on: bool) {
         let mut c = self.tap.lock().unwrap();
         c.monitor = on;
+        if !on {
+            c.delay.clear();
+        }
         if on && c.player.is_none() {
             c.player = Some(Player::open(self.demo));
         }
@@ -532,6 +641,7 @@ impl AudioHost {
     pub fn discard_recording(&self) {
         let mut c = self.tap.lock().unwrap();
         c.play = None;
+        c.play_src = Vec::new();
         c.before = Vec::new();
         c.after = Vec::new();
         c.rec = RecordingState::Idle;
@@ -596,6 +706,63 @@ mod tests {
         assert!(host.status().manual_mute);
         host.shutdown();
         assert!(!host.status().running);
+    }
+
+    #[test]
+    fn monitor_delay_line_and_queue_bound() {
+        let mut c = TapCtl::new();
+        let (tx, mut rx) = rtrb::RingBuffer::new(9_600);
+        c.player = Some(Player {
+            tx,
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            capacity: 9_600,
+        });
+        // Delay 0: a block goes straight to the headphones.
+        c.block = (0..480).map(|i| i as f32).collect();
+        c.feed_monitor();
+        assert_eq!(rx.slots(), 480);
+        assert_eq!(rx.pop().unwrap(), 0.0);
+        while rx.pop().is_ok() {}
+
+        // 50 ms delay: 200 ms in, 150 ms out — but never more than the queue bound waiting.
+        c.delay_ms = 50;
+        for k in 0..20 {
+            c.block = (0..480).map(|i| (k * 480 + i) as f32).collect();
+            c.feed_monitor();
+        }
+        assert_eq!(c.delay.len(), 2_400);
+        assert_eq!(rx.slots(), MONITOR_MAX_QUEUE);
+        assert_eq!(rx.pop().unwrap(), 0.0, "oldest sample first");
+
+        // Without a player the delay line still can't grow past the delay.
+        c.player = None;
+        c.feed_monitor();
+        assert_eq!(c.delay.len(), 2_400);
+    }
+
+    #[test]
+    fn listen_as_renders_playback_through_the_call() {
+        let host = AudioHost::start(EngineParams::default(), BackendChoice::Demo, None).unwrap();
+        host.set_listen(ListenAs::Phone, 250);
+        let st = host.status();
+        assert_eq!(st.listen_as, ListenAs::Phone);
+        assert_eq!(st.monitor_delay_ms, 250);
+        assert!(st.monitor_latency_ms >= 250.0);
+        host.set_listen(ListenAs::Call, 99_999);
+        assert_eq!(host.status().monitor_delay_ms, MAX_MONITOR_DELAY_MS);
+        {
+            let mut c = host.tap.lock().unwrap();
+            c.after = (0..48_000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect();
+            c.rec = RecordingState::Ready;
+        }
+        host.playback(true).unwrap();
+        let c = host.tap.lock().unwrap();
+        // Rendered through Opus: whole 20 ms packets, not a copy of the take.
+        assert_eq!(c.play_src.len(), 48_000);
+        assert_ne!(c.play_src, c.after);
+        drop(c);
+        host.shutdown();
     }
 
     #[test]

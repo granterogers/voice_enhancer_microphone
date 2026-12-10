@@ -176,6 +176,30 @@ test.describe("dialogs", () => {
     const mon = page.getByRole("switch", { name: "Live monitor" });
     await mon.click();
     await expect(mon).toHaveAttribute("aria-checked", "true");
+
+    // Listen as: a keyboard radio group; the choice is what the monitor and playback use.
+    const listen = page.getByRole("radiogroup", { name: "Listen as" });
+    const direct = listen.getByRole("radio", { name: /Resona output/ });
+    await expect(direct).toHaveAttribute("aria-checked", "true");
+    await direct.focus();
+    await page.keyboard.press("ArrowRight");
+    const call = listen.getByRole("radio", { name: /On a call/ });
+    await expect(call).toHaveAttribute("aria-checked", "true");
+    await expect(call).toBeFocused();
+
+    // Delay: Live by default; a chip sets it and the latency readout follows.
+    const delay = page.getByRole("radiogroup", { name: "Monitor delay" });
+    await expect(delay.getByRole("radio", { name: "Live" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await delay.getByRole("radio", { name: "2 s" }).click();
+    await expect(page.getByRole("slider", { name: "Delay" })).toHaveValue("2000");
+    await expect(
+      page.getByRole("status").filter({ hasText: "You hear yourself about 2.1 s" }),
+    ).toBeVisible();
+    await axe(page, "hear yourself, call + delay");
+    await page.screenshot({ path: `${SHOTS}/hear-yourself.png`, fullPage: true });
   });
 });
 

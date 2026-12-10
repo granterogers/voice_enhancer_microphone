@@ -50,9 +50,14 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 
 | # | Step | Expected |
 |---|---|---|
-| 4.1 | Hear yourself → Record 10 s, then Play "After" / "Before" | Plays through speakers/headphones (never into the call); Before = raw, After = processed |
-| 4.2 | Close the panel, reopen | Recording gone (privacy) |
-| 4.3 | Live monitor with headphones | Hear yourself ~40–60 ms delayed; nothing extra in the call |
+| 4.1 | Hear yourself → Record 10 s, then Play "With Resona" / "Without Resona" | Plays through speakers/headphones (never into the call); Without = raw mic, With = processed |
+| 4.2 | Close the panel, reopen | Recording gone (privacy); Listen as and delay remembered |
+| 4.3 | Live monitor with headphones, delay **Live**, Listen as **Resona output** | You hear yourself almost at once (readout ≈ 40–70 ms); nothing extra in the call |
+| 4.4 | Delay **2 s**; say a sentence, stop, listen | The sentence plays back ~2 s later, intact; readout ≈ 2.05 s |
+| 4.5 | Listen as **On a call** (monitor and playback) | Slightly duller top end than Resona output (12 kHz codec band), otherwise clean; ~25 ms later |
+| 4.6 | Listen as **Weak connection** | Noticeably narrower (8 kHz band), occasional smoothed-over dropouts |
+| 4.7 | Listen as **Phone dial-in** | Telephone sound: no deep bass, no sibilance top end |
+| 4.8 | Compare with a real call: join a Teams/Zoom test call and record yourself, then play "On a call" back | Close match (the call app's own noise suppression is the expected difference) |
 
 ## 5. Settings
 

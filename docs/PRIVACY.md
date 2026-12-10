@@ -15,7 +15,8 @@ Resona processes your voice **entirely on your computer**.
   Downloads are staged in `%LOCALAPPDATA%\app.resona.desktop\update\` and removed afterwards.
 * **Recordings stay in memory.** The 10-second "Hear yourself" test keeps audio in RAM only and
   discards it when you close the panel. Nothing is written to disk. Live monitor plays to your
-  own speakers/headphones only.
+  own speakers/headphones only. The "Listen as" call simulations (Opus, phone line) run on your
+  PC; nothing is sent anywhere to produce them.
 * **Diagnostics export never contains audio.** "Export diagnostics" writes a text/JSON file with
   app version, OS version, device names and formats, latency, CPU load, underrun counts and the
   current settings, so you can attach it to a bug report yourself. Review it before sharing.

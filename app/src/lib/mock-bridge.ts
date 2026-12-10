@@ -36,6 +36,8 @@ export const DEFAULT_SETTINGS: Settings = {
   close_to_tray: true,
   ssid_rules: [],
   auto_update: true,
+  listen_as: "direct",
+  monitor_delay_ms: 0,
   suggest_speaker_mode: true,
 };
 
@@ -149,6 +151,12 @@ export function createMockBridge(): Bridge {
     ssid: "Home-5G",
     recording,
     monitor,
+    listen_as: settings.listen_as,
+    monitor_delay_ms: settings.monitor_delay_ms,
+    monitor_latency_ms:
+      42 +
+      { direct: 0, call: 26.5, weak_call: 26.5, phone: 1 }[settings.listen_as] +
+      settings.monitor_delay_ms,
   });
 
   const meters = (): UiMeters => {
@@ -289,6 +297,7 @@ export function createMockBridge(): Bridge {
     },
     async saveSettings(s) {
       settings = clone(s);
+      pushStatus();
       return clone(settings);
     },
     async latency() {
