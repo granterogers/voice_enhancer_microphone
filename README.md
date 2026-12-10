@@ -25,8 +25,10 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   compressor, gentle saturation, a −18 dBFS leveler and a true-peak limiter.
 * **Made for calls** — global mute hotkey (Ctrl+Alt+M), A/B compare with the raw mic, "Live in
   Teams" indicator, presets (Quiet room, Café, Co-working, Speaker mode, Bluetooth, Studio,
-  Battery saver), Wi-Fi-based preset switching, 10-second "Hear yourself" before/after test, live
-  monitor, tray, start with Windows.
+  Battery saver), Wi-Fi-based preset switching, "Hear yourself" — a live monitor (as fast as
+  possible, or delayed up to 5 s so you can talk, then listen) and a 10-second before/after
+  test, both playable **as a caller would hear you** on a Teams/Zoom/Meet call, a weak
+  connection or a phone line — plus tray and start with Windows.
 * **Private** — no audio leaves your PC, no account, no telemetry ([privacy](docs/PRIVACY.md)).
 * **Keeps itself up to date** — checks GitHub every few hours and installs new versions in the
   background; it restarts only when you're not in a call (Settings → *Update automatically*).
@@ -125,9 +127,12 @@ fixtures, run the eval, benchmark, self-test).
 
 ## Maintainers
 
-* Releases: push a tag `vX.Y.Z` — `release.yml` runs the eval (strict; the report stays a run
-  artifact), builds and smoke-tests `Resona.exe`, and publishes a GitHub Release with that one file
-  and notes generated from Conventional Commits (including its SHA-256).
+* Releases: run `scripts/bump-version.sh X.Y.Z` and merge to `main`. When the version on `main`
+  goes up, `release.yml` runs the eval (strict; the report stays a run artifact) and the app tests,
+  builds and smoke-tests `Resona.exe`, then creates tag `vX.Y.Z` and a GitHub Release with that one
+  file and notes generated from Conventional Commits (including its SHA-256). Installed copies pick
+  it up within 6 hours. A last job starts the previous release on a Windows runner and checks that
+  it updates and restarts itself onto the new one. (Pushing a `v*` tag by hand also releases.)
 * Website: `pages.yml` deploys `/site` on every push to `main`. One-off setup: Settings → Pages →
   Source: **GitHub Actions**.
 * Suggested branch protection for `main`: require a pull request, require the CI checks (Lint,

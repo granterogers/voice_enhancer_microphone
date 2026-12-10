@@ -236,6 +236,9 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
     let s = settings.sanitized();
     let old = std::mem::replace(&mut state.inner.lock().unwrap().settings, s.clone());
     state.save_settings(&s);
+    if old.listen_as != s.listen_as || old.monitor_delay_ms != s.monitor_delay_ms {
+        state.host.set_listen(s.listen_as, s.monitor_delay_ms);
+    }
     if old.hotkey_mute != s.hotkey_mute || old.hotkey_bypass != s.hotkey_bypass {
         register_hotkeys(&app, &s);
     }
@@ -714,6 +717,7 @@ pub fn run() {
                 let _ = app.autolaunch().enable();
             }
             register_hotkeys(app.handle(), &settings);
+            host.set_listen(settings.listen_as, settings.monitor_delay_ms);
             app.manage(AppState {
                 host,
                 inner: Mutex::new(Inner {

@@ -151,7 +151,14 @@ export interface HostStatus {
   ssid: string | null;
   recording: RecordingState;
   monitor: boolean;
+  listen_as: ListenAs;
+  monitor_delay_ms: number;
+  /** Roughly how long after you speak you hear it in the monitor. */
+  monitor_latency_ms: number;
 }
+
+/** How "Hear yourself" sounds: Resona's own output, or a simulation of a caller's end. */
+export type ListenAs = "direct" | "call" | "weak_call" | "phone";
 
 export type RecordingState = "idle" | "recording" | "ready" | "playing";
 
@@ -173,15 +180,17 @@ export interface Settings {
   ssid_rules: SsidRule[];
   auto_update: boolean;
   suggest_speaker_mode: boolean;
+  listen_as: ListenAs;
+  monitor_delay_ms: number;
 }
 
-/** Everything the UI needs at start-up. */
 /** A newer release: `ready` once it has been installed and takes effect at the next start. */
 export interface UpdateInfo {
   version: string;
   ready: boolean;
 }
 
+/** Everything the UI needs at start-up. */
 export interface Snapshot {
   version: string;
   params: EngineParams;

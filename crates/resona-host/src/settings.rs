@@ -27,6 +27,9 @@ pub struct Settings {
     /// network calls Resona makes (see docs/PRIVACY.md). On by default; off means no network use.
     pub auto_update: bool,
     pub suggest_speaker_mode: bool,
+    /// "Hear yourself": how the monitor and playback sound, and the monitor's extra delay.
+    pub listen_as: crate::callsim::ListenAs,
+    pub monitor_delay_ms: u32,
 }
 
 impl Default for Settings {
@@ -44,6 +47,8 @@ impl Default for Settings {
             ssid_rules: Vec::new(),
             auto_update: true,
             suggest_speaker_mode: true,
+            listen_as: crate::callsim::ListenAs::Direct,
+            monitor_delay_ms: 0,
         }
     }
 }
@@ -88,6 +93,7 @@ impl Settings {
         self.ssid_rules
             .retain(|r| !r.ssid.is_empty() && r.ssid.len() <= 64);
         self.ssid_rules.truncate(32);
+        self.monitor_delay_ms = self.monitor_delay_ms.min(crate::host::MAX_MONITOR_DELAY_MS);
         self
     }
 }
@@ -119,8 +125,17 @@ mod tests {
             ssid: "Café Wi-Fi".into(),
             preset_id: "cafe".into(),
         });
+        s.listen_as = crate::callsim::ListenAs::WeakCall;
+        s.monitor_delay_ms = 1_500;
         s.save(dir.path()).unwrap();
         assert_eq!(Settings::load(dir.path()), s);
+        let json = std::fs::read_to_string(Settings::path(dir.path())).unwrap();
+        assert!(json.contains("\"listen_as\": \"weak_call\""), "{json}");
+        let long = Settings {
+            monitor_delay_ms: 60_000,
+            ..Default::default()
+        };
+        assert_eq!(long.sanitized().monitor_delay_ms, 5_000);
     }
 
     #[test]

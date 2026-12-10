@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     name: Build site (demo clips, assets, Lighthouse)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # espeak-ng (demo speech) isn't installable on the 26.04 image yet
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

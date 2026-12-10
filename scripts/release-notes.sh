@@ -51,6 +51,8 @@ cat <<NOTE
 3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
    choose **More info → Run anyway**.
 NOTE
+echo
+echo "Third-party licences (including libopus, BSD-3-Clause): [docs/THIRD_PARTY_NOTICES.md](${repo_url}/blob/main/docs/THIRD_PARTY_NOTICES.md)."
 if [[ -n "$sha" ]]; then
   printf '\nSHA-256 of `Resona.exe`: `%s`\n(check in PowerShell with `Get-FileHash .\\Resona.exe`)\n' "$sha"
 fi
