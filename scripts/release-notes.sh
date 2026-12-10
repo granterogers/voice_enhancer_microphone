@@ -41,13 +41,16 @@ for k in "${order[@]}"; do
   if [[ "$k" == other ]]; then h="Other changes"; else h="${title[$k]}"; fi
   printf '### %s\n\n%s\n' "$h" "${items[$k]}"
 done
+sha="${SHA256:-}"
 cat <<NOTE
 ### Install
 
 1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free donationware) if you haven't already.
-2. Download \`Resona_*_x64-setup.exe\` below (per-user, no admin prompt) or the \`.msi\` for managed deployment.
+2. Download **\`Resona.exe\`** below and run it. It's a single portable file: no installer, no admin
+   prompt, nothing else to unpack. Keep it wherever you like.
 3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
-   choose **More info → Run anyway**. Verify the download against \`SHA256SUMS.txt\`.
-
-The quality, latency and timing report for this build is attached as \`eval-report.md\`.
+   choose **More info → Run anyway**.
 NOTE
+if [[ -n "$sha" ]]; then
+  printf '\nSHA-256 of `Resona.exe`: `%s`\n(check in PowerShell with `Get-FileHash .\\Resona.exe`)\n' "$sha"
+fi

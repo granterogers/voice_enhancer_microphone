@@ -18,4 +18,5 @@ Resona processes your voice **entirely on your computer**.
 * **Settings** (presets, devices, hotkeys, Wi-Fi rules) are stored locally in
   `%APPDATA%\app.resona.desktop\` (`settings.json`, `params.json`, `presets\`). Wi-Fi (SSID) rules read the current network name locally to
   switch presets; the name is never sent anywhere.
-* **Uninstalling** removes the app; delete `%APPDATA%\app.resona.desktop` to remove your settings too.
+* **Removing Resona:** turn off *Start with Windows*, delete `Resona.exe`, and delete
+  `%APPDATA%\app.resona.desktop` to remove your settings too. Resona writes nothing beside the exe.

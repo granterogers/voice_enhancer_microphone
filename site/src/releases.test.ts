@@ -14,19 +14,23 @@ const rel = (over: Partial<GhRelease>): GhRelease => ({
 });
 
 describe("pickDownload", () => {
-  it("prefers the NSIS setup exe of the newest published release", () => {
+  it("offers Resona.exe from the newest published release", () => {
     const d = pickDownload([
-      rel({ tag_name: "v0.3.0", draft: true, assets: [asset("Resona_0.3.0_x64-setup.exe")] }),
-      rel({ tag_name: "v0.2.0-rc1", prerelease: true, assets: [asset("a.exe")] }),
-      rel({
-        tag_name: "v0.2.0",
-        assets: [asset("Resona_0.2.0_x64_en-US.msi"), asset("Resona_0.2.0_x64-setup.exe")],
-      }),
+      rel({ tag_name: "v0.3.0", draft: true, assets: [asset("Resona.exe")] }),
+      rel({ tag_name: "v0.2.0-rc1", prerelease: true, assets: [asset("Resona.exe")] }),
+      rel({ tag_name: "v0.2.0", assets: [asset("notes.txt"), asset("Resona.exe")] }),
+      rel({ tag_name: "v0.1.0", assets: [asset("Resona_0.1.0_x64-setup.exe")] }),
     ]);
     expect(d?.version).toBe("0.2.0");
-    expect(d?.url).toMatch(/setup\.exe$/);
+    expect(d?.url).toMatch(/\/Resona\.exe$/);
+    expect(d?.label).toBe("Single-file app");
   });
-  it("falls back to the msi, then to null", () => {
+  it("falls back to an older release's installer, then to null", () => {
+    const d = pickDownload([
+      rel({ assets: [asset("Resona_0.1.0_x64_en-US.msi"), asset("Resona_0.1.0_x64-setup.exe")] }),
+    ]);
+    expect(d?.url).toMatch(/setup\.exe$/);
+    expect(d?.label).toBe("Installer (.exe)");
     expect(pickDownload([rel({ assets: [asset("x.msi")] })])?.label).toMatch(/msi/);
     expect(pickDownload([rel({ assets: [asset("SHA256SUMS.txt")] })])).toBeNull();
     expect(pickDownload([])).toBeNull();

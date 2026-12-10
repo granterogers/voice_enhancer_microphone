@@ -28,18 +28,20 @@ export function published(releases: GhRelease[]): GhRelease[] {
 }
 
 /**
- * The installer to offer: the NSIS setup .exe of the newest published release (per-user install,
- * no admin prompt), then its .msi. `null` when there is no release with an installer yet.
+ * The file to offer from the newest published release: the single-file `Resona.exe` (portable, no
+ * installer). Older releases only had installers, so fall back to an installer .exe, then an .msi.
+ * `null` when no release has anything to download yet.
  */
 export function pickDownload(releases: GhRelease[]): Download | null {
   for (const r of published(releases)) {
-    const exe = r.assets.find((a) => /setup\.exe$/i.test(a.name) || /\.exe$/i.test(a.name));
+    const app = r.assets.find((a) => /^resona\.exe$/i.test(a.name));
+    const exe = r.assets.find((a) => /\.exe$/i.test(a.name));
     const msi = r.assets.find((a) => /\.msi$/i.test(a.name));
-    const asset = exe ?? msi;
+    const asset = app ?? exe ?? msi;
     if (asset) {
       return {
         url: asset.browser_download_url,
-        label: exe ? "Installer (.exe)" : "Installer (.msi)",
+        label: app ? "Single-file app" : exe ? "Installer (.exe)" : "Installer (.msi)",
         version: r.tag_name.replace(/^v/, ""),
         sizeMb: asset.size > 0 ? Math.round((asset.size / 1048576) * 10) / 10 : null,
       };

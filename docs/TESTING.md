@@ -17,8 +17,8 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 | UI unit | Formatting, Simple-control mapping (must match `params.rs`), orb model, mock gate | `app/src/**/*.test.ts` (Vitest) | App UI |
 | UI e2e + a11y | Playwright against the built UI with the mock host: every gate state, mute (button + Ctrl+Alt+M), keyboard preset radio group, save preset, A/B, Advanced panel, Settings (SSID rules, Escape), Calibrate flow, Hear yourself, onboarding — **axe-core WCAG 2.2 AA on every view**; screenshots uploaded as artifacts | `app/e2e` | App UI |
 | Lint | rustfmt, clippy `-D warnings`, cargo-deny (licences — no GPL/AGPL — bans, sources, advisories) for both workspaces; ESLint, Prettier, svelte-check | — | Lint, App UI, Desktop app |
-| Desktop app | rustfmt/clippy/tests for the Tauri crate, `tauri build` → NSIS + MSI | `app/src-tauri` | Desktop app (windows) |
-| Installer smoke | Silent NSIS (per-user) and MSI (per-machine) install, run the installed exe with `--self-test` (embedded models load, engine runs 5 s through the virtual backend, WASAPI enumeration), uninstall | `scripts/installer-smoke-test.ps1` | Desktop app (windows) |
+| Desktop app | rustfmt/clippy/tests for the Tauri crate, `tauri build --no-bundle` → `Resona.exe` | `app/src-tauri` | Desktop app (windows) |
+| Exe smoke | Copy `Resona.exe` alone into an empty folder, check its DLL imports are all part of Windows, run `--self-test` there (embedded models load, engine runs 5 s through the virtual backend, WASAPI enumeration), check nothing appeared beside it | `scripts/exe-smoke-test.ps1` | Desktop app (windows) |
 | Website | Release-picking and changelog parsing (Vitest), Prettier, `tsc`, build, then **Lighthouse CI** (3 runs, fail under 90 in any category); the before/after clips are re-rendered by the current engine | `site/` | Pages |
 
 ## Eval

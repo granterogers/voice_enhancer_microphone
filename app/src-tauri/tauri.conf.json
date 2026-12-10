@@ -32,30 +32,18 @@
     }
   },
   "bundle": {
-    "active": true,
-    "targets": ["nsis", "msi"],
+    "active": false,
     "publisher": "Resona contributors",
     "copyright": "© 2026 Resona contributors. MIT licence.",
     "category": "Utility",
     "shortDescription": "AI noise removal, auto-mute and broadcast voice for every call",
     "longDescription": "Resona sits between your microphone and Teams, Zoom or Meet. It removes background noise with on-device AI, mutes you automatically when you stop talking and gives your voice a broadcast polish. Everything runs locally.",
-    "licenseFile": "../../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico",
       "icons/icon.png"
-    ],
-    "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper" },
-      "nsis": {
-        "installMode": "currentUser",
-        "displayLanguageSelector": false
-      },
-      "wix": {
-        "language": "en-US"
-      }
-    }
+    ]
   }
 }
