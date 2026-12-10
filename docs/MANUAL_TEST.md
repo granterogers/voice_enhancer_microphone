@@ -4,13 +4,13 @@ What CI can't check: real microphones, VB-CABLE, call apps and human ears. Run b
 on at least one desktop and one laptop. Record results (✅ / ❌ + notes) in the release notes.
 
 **Setup:** Windows 11, VB-CABLE installed, a headset and the laptop's built-in mic, Teams or Zoom.
-Install from the NSIS installer of the release candidate.
+Use `Resona.exe` from the release candidate (the CI artifact `Resona-exe` or the draft release).
 
 ## 1. Install and first run
 
 | # | Step | Expected |
 |---|---|---|
-| 1.1 | Run the installer (per-user) | No admin prompt; Start-menu entry "Resona" |
+| 1.1 | Copy `Resona.exe` to an empty folder (e.g. Desktop) and run it | No admin prompt; nothing else appears in that folder |
 | 1.2 | First launch | Onboarding opens; orb animates; no console window |
 | 1.3 | Uninstall VB-CABLE, relaunch, go to step 2 of onboarding | "VB-CABLE isn't installed yet" + Download link opens vb-audio.com |
 | 1.4 | Reinstall VB-CABLE, relaunch | Step 2 shows "VB-CABLE found" |

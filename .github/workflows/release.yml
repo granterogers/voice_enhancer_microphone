@@ -16,6 +16,7 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
+  # Quality gate: the release is only published when the eval passes. The report stays a run artifact.
   eval:
     name: Eval report
     runs-on: ubuntu-latest
@@ -50,33 +51,8 @@ jobs:
             out/eval-report.md
             out/eval.json
 
-  screenshots:
-    name: Screenshots
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install -g npm@11
-      - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
-        env:
-          CI: "1"
-      - run: zip -j ../screenshots.zip screenshots/*.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screenshots
-          path: screenshots.zip
-
   windows:
-    name: Windows installers
+    name: Resona.exe
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,29 +75,28 @@ jobs:
       - name: Fetch models
         shell: pwsh
         run: ./models/fetch.ps1
-      - name: Build NSIS + MSI
+      - name: Build Resona.exe (single file, no installer)
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          npx tauri build
-      - name: Installer smoke test (--self-test)
+          npx tauri build --no-bundle
+      - name: Standalone exe smoke test (--self-test)
+        timeout-minutes: 15
         shell: pwsh
-        run: ./scripts/installer-smoke-test.ps1 -BundleDir app/src-tauri/target/release/bundle
-      - name: Collect installers
+        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/resona.exe
+      - name: Collect Resona.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item app/src-tauri/target/release/bundle/nsis/*.exe dist/
-          Copy-Item app/src-tauri/target/release/bundle/msi/*.msi dist/
-          Get-ChildItem dist
+          Copy-Item app/src-tauri/target/release/resona.exe dist/Resona.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: installers
-          path: dist/
+          name: exe
+          path: dist/Resona.exe
 
   release:
     name: GitHub Release
-    needs: [eval, screenshots, windows]
+    needs: [eval, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -133,15 +108,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Assemble assets and SHA-256 checksums
+      - name: Release notes from Conventional Commits (with the exe's SHA-256)
         run: |
-          mkdir -p release
-          cp artifacts/installers/* release/
-          cp artifacts/eval/eval-report.md artifacts/eval/eval.json release/
-          cp artifacts/screenshots/screenshots.zip release/
-          (cd release && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
-      - name: Release notes from Conventional Commits
-        run: scripts/release-notes.sh "$TAG" > notes.md
+          sha="$(sha256sum artifacts/exe/Resona.exe | cut -d' ' -f1)"
+          echo "Resona.exe SHA-256: $sha"
+          SHA256="$sha" scripts/release-notes.sh "$TAG" > notes.md
       - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,8 +120,11 @@ jobs:
           prerelease=""
           [[ "$TAG" == *-* ]] && prerelease="--prerelease"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+            gh release upload "$TAG" artifacts/exe/Resona.exe --clobber
+            # Releases ship Resona.exe only: drop anything else an older build attached.
+            gh release view "$TAG" --json assets -q '.assets[].name' | grep -vx 'Resona.exe' |
+              while read -r name; do gh release delete-asset "$TAG" "$name" -y; done || true
             gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" release/* --title "Resona ${TAG#v}" --notes-file notes.md $prerelease
+            gh release create "$TAG" artifacts/exe/Resona.exe --title "Resona ${TAG#v}" --notes-file notes.md $prerelease
           fi

@@ -12,7 +12,7 @@ initPlayer();
 void loadReleases();
 
 /**
- * One request to the GitHub API resolves the download button to the newest installer and fills
+ * One request to the GitHub API resolves the download button to the newest Resona.exe and fills
  * the changelog. Without it (offline, rate-limited, no release yet) the button keeps its static
  * link to the Releases page.
  */

@@ -32,15 +32,19 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 ## Install
 
 1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
-2. Download the Resona installer from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases)
-   (`Resona_x.y.z_x64-setup.exe`, or the `.msi` for managed deployment).
+2. Download **`Resona.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
+   and run it. It's one portable file — no installer, no admin prompt, no DLLs or model files
+   beside it (the AI models are built in). Keep it wherever you like.
 3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
    microphone in your call app.
 
 **SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so the first run
-shows "Windows protected your PC — unknown publisher". Choose **More info → Run anyway**. Each
-release lists SHA-256 checksums in `SHA256SUMS.txt`; check with
-`Get-FileHash .\Resona_0.1.0_x64-setup.exe` in PowerShell.
+shows "Windows protected your PC — unknown publisher". Choose **More info → Run anyway**. The release
+notes list the SHA-256 of `Resona.exe`; check with `Get-FileHash .\Resona.exe` in PowerShell.
+
+**Removing it:** turn off *Start with Windows* in Settings, then delete `Resona.exe`. Your settings
+live in `%APPDATA%\app.resona.desktop` (delete that folder too to remove them). If you move the exe,
+toggle *Start with Windows* off and on so it points at the new location.
 
 Listen to a before/after demo on the [website](https://granterogers.github.io/voice_enhancer_microphone/#demo).
 
@@ -75,15 +79,15 @@ neural inference runs on a worker thread and hands results back through lock-fre
 
 Full quality, latency and timing results are in [TESTING](docs/TESTING.md). The latest eval
 report is the job summary and `eval-report` artifact of the most recent
-[CI run on main](https://github.com/granterogers/voice_enhancer_microphone/actions/workflows/ci.yml?query=branch%3Amain),
-and is attached to every [release](https://github.com/granterogers/voice_enhancer_microphone/releases).
+[CI run on main](https://github.com/granterogers/voice_enhancer_microphone/actions/workflows/ci.yml?query=branch%3Amain); every release
+build must pass the same eval before it is published.
 
 Testing at a glance: DSP unit and property tests, engine integration through a virtual audio
 backend with clock drift and device changes, a soak test with a counting allocator (zero audio-thread
 allocations; 2 h nightly), an objective eval (SI-SDR, onset preservation, silence floor, gate
 chatter, loudness, latency, p99 block time) against a committed baseline, cargo-fuzz, Criterion
-benchmarks, Vitest + Playwright + axe for the UI, Lighthouse for the site, and a Windows installer
-smoke test that runs the installed app's `--self-test`.
+benchmarks, Vitest + Playwright + axe for the UI, Lighthouse for the site, and a Windows smoke test
+that runs `Resona.exe --self-test` alone in an empty folder and checks it imports only Windows DLLs.
 
 ## Build from source
 
@@ -118,9 +122,9 @@ fixtures, run the eval, benchmark, self-test).
 
 ## Maintainers
 
-* Releases: push a tag `vX.Y.Z` — `release.yml` builds and smoke-tests the installers, runs the
-  eval, and publishes a GitHub Release with checksums, the eval report, screenshots and notes
-  generated from Conventional Commits.
+* Releases: push a tag `vX.Y.Z` — `release.yml` runs the eval (strict; the report stays a run
+  artifact), builds and smoke-tests `Resona.exe`, and publishes a GitHub Release with that one file
+  and notes generated from Conventional Commits (including its SHA-256).
 * Website: `pages.yml` deploys `/site` on every push to `main`. One-off setup: Settings → Pages →
   Source: **GitHub Actions**.
 * Suggested branch protection for `main`: require a pull request, require the CI checks (Lint,

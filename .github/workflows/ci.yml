@@ -180,7 +180,7 @@ jobs:
             app/playwright-report/
 
   app-windows:
-    name: Desktop app (Windows build, installers, smoke test)
+    name: Desktop app (Windows build, Resona.exe, smoke test)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -214,15 +214,19 @@ jobs:
       - name: Tests (app)
         working-directory: app/src-tauri
         run: cargo test
-      - name: Build installers (NSIS + MSI)
+      - name: Build Resona.exe (single file, no installer)
         working-directory: app
-        run: npx tauri build
-      - name: Installer smoke test (--self-test)
+        run: npx tauri build --no-bundle
+      - name: Standalone exe smoke test (--self-test)
+        timeout-minutes: 15
         shell: pwsh
-        run: ./scripts/installer-smoke-test.ps1 -BundleDir app/src-tauri/target/release/bundle
+        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/resona.exe
+      - name: Name the artifact Resona.exe
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item app/src-tauri/target/release/resona.exe dist/Resona.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: resona-windows-installers
-          path: |
-            app/src-tauri/target/release/bundle/nsis/*.exe
-            app/src-tauri/target/release/bundle/msi/*.msi
+          name: Resona-exe
+          path: dist/Resona.exe
