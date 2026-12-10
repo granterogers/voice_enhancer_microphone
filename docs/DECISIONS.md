@@ -56,6 +56,7 @@ One line each: decision — reason. Newest at the bottom of each section.
 - Café "laughter-level peaks" are +12 dB bursts of the babble every 18–30 s — they reach the user's own level, so each one legitimately opens the gate once; one every 9 s would by itself exceed the 1-per-10 s chatter budget.
 - Noise-only chatter files use the 15 dB SNR noise level — the prompt's "babble at −15 dB" scene.
 - Speech-mix chatter (openings in pauses between the user's own sentences) is a regression guard (street at 10 dB: 1.03/10 s from door slams, which §4's energy rule opens for by design).
+- Chatter regression guards allow +1.0 per 10 s over the baseline (two openings in a ~20 s file): tract selects CPU-specific kernels at runtime, and last-bit differences between CI runner CPUs flipped one borderline café gate decision (1.66 locally, 2.17 on one runner).
 - The SI-SDR guard is a committed baseline (`test-fixtures/eval-baseline.json`, mean − 1.5 dB per SNR) — catches regressions without failing on run-to-run jitter.
 
 ## Voice chain

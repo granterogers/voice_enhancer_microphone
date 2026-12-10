@@ -704,9 +704,12 @@ pub fn baseline_from(r: &EvalReport, margin_db: f64) -> Baseline {
     if let Some(v) = check(TRACK_CAFE_ONSETS) {
         tracked.push((TRACK_CAFE_ONSETS.to_string(), (v - 1.0).max(0.0)));
     }
+    // Chatter guards allow two extra openings in a ~20 s file (+1.0 per 10 s): tract picks
+    // CPU-specific kernels at runtime, and the last-bit differences between runner CPUs can flip
+    // one borderline gate decision in café babble (seen: 1.66 locally, 2.17 on one CI runner).
     for name in [TRACK_CAFE_CHATTER, TRACK_MIX_CHATTER] {
         if let Some(v) = check(name) {
-            tracked.push((name.to_string(), ((v + 0.5) * 100.0).round() / 100.0));
+            tracked.push((name.to_string(), ((v + 1.0) * 100.0).round() / 100.0));
         }
     }
     Baseline {

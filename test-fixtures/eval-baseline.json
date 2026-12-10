@@ -24,11 +24,11 @@
     ],
     [
       "café noise-only chatter per 10 s",
-      2.16
+      2.66
     ],
     [
       "speech-mix chatter per 10 s (max, gate scope)",
-      1.53
+      2.03
     ]
   ],
   "note": "Calibrated from a DeepFilterNet3 LL run (tts (12 clips)), minus 1.5 dB margin."
