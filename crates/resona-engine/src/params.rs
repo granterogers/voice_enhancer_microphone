@@ -31,21 +31,22 @@ impl Default for EqParams {
     fn default() -> Self {
         Self {
             mud_enabled: true,
-            mud_db: -3.0,
-            mud_hz: 300.0,
+            mud_db: -1.0,
+            mud_hz: 350.0,
             mud_q: 1.0,
             boxy_enabled: false,
             boxy_db: -2.0,
             boxy_hz: 900.0,
             boxy_q: 1.4,
             warmth_enabled: true,
-            warmth_db: 2.0,
-            warmth_hz: 150.0,
+            warmth_db: 4.5,
+            warmth_hz: 180.0,
             presence_enabled: true,
-            presence_db: 3.0,
-            presence_hz: 4000.0,
-            presence_q: 0.8,
-            air_enabled: true,
+            presence_db: 2.4,
+            presence_hz: 3000.0,
+            presence_q: 0.9,
+            // Off by default: a shelf at 11 kHz mostly lifts mic hiss (docs/DECISIONS.md).
+            air_enabled: false,
             air_db: 2.0,
             air_hz: 11_000.0,
         }
@@ -69,8 +70,8 @@ impl Default for CompParams {
             enabled: true,
             threshold_db: -24.0,
             ratio: 3.0,
-            attack_ms: 8.0,
-            release_ms: 80.0,
+            attack_ms: 10.0,
+            release_ms: 100.0,
             knee_db: 6.0,
         }
     }
@@ -86,6 +87,10 @@ pub struct EngineParams {
     pub denoise_enabled: bool,
     pub atten_limit_db: f32,
     pub gate: GateParams,
+    /// Dynamic de-hiss after the denoiser (see `resona_dsp::dehiss`).
+    pub dehiss_enabled: bool,
+    /// Most the highs are turned down when they hold only mic hiss (dB).
+    pub dehiss_db: f32,
     pub eq: EqParams,
     pub deesser_enabled: bool,
     pub deesser_max_db: f32,
@@ -107,18 +112,21 @@ impl Default for EngineParams {
         Self {
             input_trim_db: 0.0,
             hp_enabled: true,
-            hp_hz: 80.0,
+            hp_hz: 70.0,
             denoiser: DenoiserKind::Dfn3Ll,
             denoise_enabled: true,
             atten_limit_db: 35.0,
             gate: GateParams::default(),
+            dehiss_enabled: true,
+            dehiss_db: 15.0,
             eq: EqParams::default(),
             deesser_enabled: true,
             deesser_max_db: 6.0,
             comp: CompParams::default(),
             sat_enabled: true,
-            sat_wet: 0.15,
-            exciter_db: -20.0,
+            sat_wet: 0.24,
+            // The >3 kHz exciter re-creates the hiss the denoiser removed: off by default.
+            exciter_db: -100.0,
             leveler_enabled: true,
             leveler_target_db: -18.0,
             leveler_range_db: 6.0,
@@ -178,6 +186,7 @@ impl EngineParams {
             *v = c(*v, lo, hi, dv);
         }
         self.deesser_max_db = c(self.deesser_max_db, 0.0, 12.0, d.deesser_max_db);
+        self.dehiss_db = c(self.dehiss_db, 0.0, 30.0, d.dehiss_db);
         let cp = &mut self.comp;
         let cd = CompParams::default();
         cp.threshold_db = c(cp.threshold_db, -50.0, 0.0, cd.threshold_db);
@@ -198,7 +207,7 @@ impl EngineParams {
         SimpleControls {
             noise_removal: ((self.atten_limit_db - 10.0) / 50.0).clamp(0.0, 1.0),
             sensitivity: ((20.0 - self.gate.open_margin_db) / 14.0).clamp(0.0, 1.0),
-            richness: (self.eq.presence_db / 6.0).clamp(0.0, 1.0),
+            richness: ((self.eq.warmth_db - 1.0) / 5.0).clamp(0.0, 1.0),
             loudness: ((self.leveler_target_db + 24.0) / 12.0).clamp(0.0, 1.0),
         }
     }
@@ -210,11 +219,12 @@ impl EngineParams {
         self.gate.open_margin_db = 20.0 - 14.0 * s.sensitivity;
         self.gate.vad_open = 0.75 - 0.4 * s.sensitivity;
         self.gate.vad_stay = (self.gate.vad_open - 0.15).max(0.1);
-        self.eq.warmth_db = 4.0 * s.richness;
-        self.eq.presence_db = 6.0 * s.richness;
-        self.eq.air_db = 4.0 * s.richness;
+        // Richness is body and warmth (low shelf, gentle harmonics) with only a little presence:
+        // turning it up must never turn up hiss.
+        self.eq.warmth_db = 1.0 + 5.0 * s.richness;
+        self.eq.presence_db = 1.0 + 2.0 * s.richness;
         if self.sat_enabled {
-            self.sat_wet = 0.3 * s.richness;
+            self.sat_wet = 0.1 + 0.2 * s.richness;
         }
         self.leveler_target_db = -24.0 + 12.0 * s.loudness;
     }
