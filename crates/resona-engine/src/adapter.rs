@@ -375,6 +375,12 @@ impl StreamAdapter {
         }
     }
 
+    /// Drop everything waiting for the render device. For when there is no render device (VB-CABLE
+    /// not installed yet): capture keeps the engine, meters and calibration running.
+    pub fn discard_output(&mut self) {
+        self.ring.clear();
+    }
+
     /// Fill interleaved render frames from the output ring.
     pub fn on_render(&mut self, out: &mut [f32]) {
         let ch = self.ren.channels as usize;

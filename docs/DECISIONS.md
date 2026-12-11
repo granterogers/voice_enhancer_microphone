@@ -26,6 +26,9 @@ One line each: decision — reason. Newest at the bottom of each section.
 - Parameters go through `ArcSwap` + a generation counter, meters through an `rtrb` ring, model swaps through an `rtrb` ring with a "graveyard" ring back — nothing is freed or locked on the audio thread.
 - Clock drift is corrected by a Hermite resampler driven by a PI controller on the render-ring fill (±0.3 % clamp) — standard approach, cheap, artifact-free at the ppm level.
 - Format conversion uses a windowed-sinc resampler to/from 48 kHz — device rates of 44.1/16/96 kHz are common.
+- Power-saving idle (AI off, silence out, no meters) needs *both* "no app has read the Resona mic for 60 s" and "nothing in Resona needs audio": the main window is on screen, or a calibration (including one requested but not yet started), recording, playback or monitor is running. Before 0.1.4 idle followed the first condition alone, so after a minute of setup without a call the mic meter froze at −∞ and calibration never started (owner's report). The UI's "Standing by" still means "no app is using the mic".
+- Without VB-CABLE the backend keeps the mic running with no output (meters, calibration and "Hear yourself" work, and setup reports the cable missing) and adds the cable's stream once it's installed, with no restart. Before 0.1.4 a missing cable stopped audio entirely, and setup wrongly said "VB-CABLE found" because the status came from a backend that had already exited. An adapter built for a new render stream now uses the mic's real format (it assumed 48 kHz mono, which only worked for 48 kHz mono mics).
+- Input that is exactly zero for 3 s raises `mic_silent`: a real mic always has some noise, so pure digital silence means Windows' "Let desktop apps access your microphone" is off, or the device is muted. Setup, calibration and the main window say so, with a button to the Windows setting.
 
 ## Voice gate
 

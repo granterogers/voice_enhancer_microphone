@@ -49,6 +49,8 @@ pub struct BackendShared {
     /// "Low-latency (IAudioClient3)" vs "standard 10 ms" for each side.
     pub capture_low_latency: AtomicBool,
     pub render_low_latency: AtomicBool,
+    /// Format of the open capture stream (control thread only), for adapters it builds.
+    capture_format: Mutex<Option<StreamFormat>>,
 }
 
 /// Messages from the control thread to the audio thread (pre-built off the audio thread).
@@ -107,18 +109,34 @@ impl AudioBackend for WasapiBackend {
         let fill_ms = self.cfg.target_fill_ms.unwrap_or(TARGET_FILL_MS);
 
         // Initial streams (allocation is fine here: audio hasn't started yet).
-        let (mut render, render_name) = open_render(&self.cfg)?;
+        // Without VB-CABLE the mic still runs (meters, calibration, "Hear yourself"); the control
+        // thread adds the render stream as soon as the cable is installed.
+        let mut render = match open_render(&self.cfg)? {
+            Some((r, name)) => {
+                *self.shared.render_name.lock().unwrap() = name;
+                Some(r)
+            }
+            None => {
+                log::warn!("VB-CABLE not installed; running the mic without an output");
+                self.shared.vb_cable_missing.store(true, Ordering::Relaxed);
+                None
+            }
+        };
         let (mut capture, capture_name) = open_capture(&self.cfg)?;
-        *self.shared.render_name.lock().unwrap() = render_name;
         *self.shared.capture_name.lock().unwrap() = capture_name;
+        *self.shared.capture_format.lock().unwrap() = Some(capture.stream_format());
         let mut adapter = Box::new(StreamAdapter::new(
             capture.stream_format(),
-            render.stream_format(),
+            render
+                .as_ref()
+                .map(|r| r.stream_format())
+                .unwrap_or(StreamFormat::ENGINE),
             fill_ms,
         ));
-        publish_latency(&self.shared, Some(&capture), &render, &adapter);
+        publish_latency(&self.shared, Some(&capture), render.as_deref(), &adapter);
         let mut cap_scratch = vec![0.0f32; capture.max_samples()];
-        let mut ren_scratch = vec![0.0f32; render.max_samples().max(1 << 16)];
+        let mut ren_scratch =
+            vec![0.0f32; render.as_ref().map_or(0, |r| r.max_samples()).max(1 << 16)];
         cap_scratch.resize(cap_scratch.len().max(1 << 16), 0.0);
 
         // Control thread: notifications, rebuilds, sessions.
@@ -151,8 +169,10 @@ impl AudioBackend for WasapiBackend {
                 })?
         };
 
-        render.prefill_silence()?;
-        render.start()?;
+        if let Some(r) = render.as_mut() {
+            r.prefill_silence()?;
+            r.start()?;
+        }
         capture.start()?;
         let mut capture: Option<Box<Stream>> = Some(capture);
         let started = Instant::now();
@@ -179,8 +199,9 @@ impl AudioBackend for WasapiBackend {
                     }
                     ToAudio::Render(mut s, a) => {
                         if s.prefill_silence().is_ok() && s.start().is_ok() {
-                            let old = std::mem::replace(&mut render, s);
-                            let _ = garbage_tx.push(Garbage::Stream(old));
+                            if let Some(old) = render.replace(s) {
+                                let _ = garbage_tx.push(Garbage::Stream(old));
+                            }
                             let old_a = std::mem::replace(&mut adapter, a);
                             let _ = garbage_tx.push(Garbage::Adapter(old_a));
                             if capture.is_none() {
@@ -195,18 +216,21 @@ impl AudioBackend for WasapiBackend {
                 }
             }
 
-            // (WaitForMultipleObjects rejects duplicate handles, so the array shrinks without capture.)
-            let all = [
-                capture.as_ref().map(|c| c.event()).unwrap_or(wake),
-                render.event(),
-                wake,
-            ];
-            let handles = if capture.is_some() {
-                &all[..]
-            } else {
-                &all[1..]
-            };
-            let r = unsafe { WaitForMultipleObjects(handles, false, 100) };
+            // (WaitForMultipleObjects rejects duplicate handles, so only live streams are listed.)
+            let mut all = [wake; 3];
+            let mut n = 0;
+            for ev in [
+                capture.as_ref().map(|c| c.event()),
+                render.as_ref().map(|r| r.event()),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                all[n] = ev;
+                n += 1;
+            }
+            all[n] = wake;
+            let r = unsafe { WaitForMultipleObjects(&all[..=n], false, 100) };
             if r == WAIT_TIMEOUT {
                 continue;
             }
@@ -228,15 +252,19 @@ impl AudioBackend for WasapiBackend {
                     }
                 }
             }
-            // Render: top up whatever the device has room for.
-            if render
-                .fill_render(&mut ren_scratch, |out| adapter.on_render(out))
-                .is_err()
-            {
-                need_capture.store(true, Ordering::Release); // control thread rebuilds both
-                unsafe {
-                    let _ = SetEvent(wake);
+            // Render: top up whatever the device has room for (nothing to send without VB-CABLE).
+            match render.as_mut() {
+                Some(r) => {
+                    if r.fill_render(&mut ren_scratch, |out| adapter.on_render(out))
+                        .is_err()
+                    {
+                        need_capture.store(true, Ordering::Release); // control thread rebuilds both
+                        unsafe {
+                            let _ = SetEvent(wake);
+                        }
+                    }
                 }
+                None => adapter.discard_output(),
             }
             self.shared
                 .underruns
@@ -247,7 +275,9 @@ impl AudioBackend for WasapiBackend {
         }
         // ── end of audio loop ──
 
-        let _ = render.stop();
+        if let Some(r) = render.as_mut() {
+            let _ = r.stop();
+        }
         if let Some(c) = capture.as_mut() {
             let _ = c.stop();
         }
@@ -273,14 +303,17 @@ struct SendHandle(HANDLE);
 // SAFETY: kernel event handles may be waited on / signalled from any thread.
 unsafe impl Send for SendHandle {}
 
-fn open_render(cfg: &WasapiConfig) -> anyhow::Result<(Box<Stream>, String)> {
+/// The render stream, or `None` when VB-CABLE ("CABLE Input") isn't installed.
+fn open_render(cfg: &WasapiConfig) -> anyhow::Result<Option<(Box<Stream>, String)>> {
     let dev = match &cfg.render_id {
         Some(id) => devices::device_by_id(id)?,
-        None => devices::vb_cable_render_device()?
-            .ok_or_else(|| anyhow::anyhow!("VB-CABLE (\"CABLE Input\") not found"))?,
+        None => match devices::vb_cable_render_device()? {
+            Some(d) => d,
+            None => return Ok(None),
+        },
     };
     let name = devices::friendly_name(&dev).unwrap_or_default();
-    Ok((Box::new(Stream::open(&dev, Flow::Render)?), name))
+    Ok(Some((Box::new(Stream::open(&dev, Flow::Render)?), name)))
 }
 
 fn open_capture(cfg: &WasapiConfig) -> anyhow::Result<(Box<Stream>, String)> {
@@ -293,8 +326,14 @@ fn open_capture(cfg: &WasapiConfig) -> anyhow::Result<(Box<Stream>, String)> {
     Ok((Box::new(Stream::open(&dev, Flow::Capture)?), name))
 }
 
-fn publish_latency(shared: &BackendShared, cap: Option<&Stream>, ren: &Stream, a: &StreamAdapter) {
-    let dev_ms = cap.map(|c| c.period_ms()).unwrap_or(0.0) + ren.period_ms();
+fn publish_latency(
+    shared: &BackendShared,
+    cap: Option<&Stream>,
+    ren: Option<&Stream>,
+    a: &StreamAdapter,
+) {
+    let dev_ms =
+        cap.map(|c| c.period_ms()).unwrap_or(0.0) + ren.map(|r| r.period_ms()).unwrap_or(0.0);
     shared
         .device_latency_us
         .store((dev_ms * 1000.0) as u32, Ordering::Relaxed);
@@ -306,9 +345,11 @@ fn publish_latency(shared: &BackendShared, cap: Option<&Stream>, ren: &Stream, a
             .capture_low_latency
             .store(c.low_latency(), Ordering::Relaxed);
     }
-    shared
-        .render_low_latency
-        .store(ren.low_latency(), Ordering::Relaxed);
+    if let Some(r) = ren {
+        shared
+            .render_low_latency
+            .store(r.low_latency(), Ordering::Relaxed);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -348,6 +389,7 @@ fn control_loop(
                 Ok((s, name)) => {
                     let conv = StreamAdapter::prepare_capture_conv(s.stream_format().rate);
                     *shared.capture_name.lock().unwrap() = name;
+                    *shared.capture_format.lock().unwrap() = Some(s.stream_format());
                     shared
                         .capture_low_latency
                         .store(s.low_latency(), Ordering::Relaxed);
@@ -360,20 +402,15 @@ fn control_loop(
             }
             // Render (VB-CABLE) rarely changes; rebuild it only if it went away.
             if lost && !render_alive(&cfg) {
-                match open_render(&cfg) {
-                    Ok((s, name)) => {
-                        let a = Box::new(StreamAdapter::new(
-                            StreamFormat::ENGINE,
-                            s.stream_format(),
-                            fill_ms,
-                        ));
-                        *shared.render_name.lock().unwrap() = name;
-                        let _ = to_audio.push(ToAudio::Render(s, a));
-                        shared.vb_cable_missing.store(false, Ordering::Relaxed);
-                    }
-                    Err(_) => shared.vb_cable_missing.store(true, Ordering::Relaxed),
-                }
+                add_render(&cfg, &shared, to_audio, fill_ms);
             }
+        }
+        // VB-CABLE installed while we run: start sending to it (checked once a second below).
+        let check_cable = shared.vb_cable_missing.load(Ordering::Relaxed)
+            && last_poll.elapsed() >= Duration::from_secs(1)
+            && render_alive(&cfg);
+        if check_cable {
+            add_render(&cfg, &shared, to_audio, fill_ms);
         }
         // "Live in" + idle, once a second.
         if last_poll.elapsed() >= Duration::from_secs(1) {
@@ -392,6 +429,35 @@ fn control_loop(
             }
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Open the render stream and hand it to the audio thread; records whether VB-CABLE is missing.
+fn add_render(
+    cfg: &WasapiConfig,
+    shared: &BackendShared,
+    to_audio: &mut rtrb::Producer<ToAudio>,
+    fill_ms: f32,
+) {
+    match open_render(cfg) {
+        Ok(Some((s, name))) => {
+            // The new adapter takes over the mic too, so it must expect the mic's format.
+            let cap = shared
+                .capture_format
+                .lock()
+                .unwrap()
+                .unwrap_or(StreamFormat::ENGINE);
+            let a = Box::new(StreamAdapter::new(cap, s.stream_format(), fill_ms));
+            *shared.render_name.lock().unwrap() = name;
+            shared
+                .render_low_latency
+                .store(s.low_latency(), Ordering::Relaxed);
+            if to_audio.push(ToAudio::Render(s, a)).is_ok() {
+                shared.vb_cable_missing.store(false, Ordering::Relaxed);
+            }
+        }
+        Ok(None) => shared.vb_cable_missing.store(true, Ordering::Relaxed),
+        Err(e) => log::warn!("render rebuild failed: {e:#}"),
     }
 }
 

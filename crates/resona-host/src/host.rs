@@ -15,9 +15,11 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const RECORD_SECONDS: usize = 10;
+/// Pure digital zeros for this long means the mic is blocked or muted (a real mic has noise).
+const MIC_SILENT_AFTER: Duration = Duration::from_secs(3);
 const RECORD_SAMPLES: usize = 48_000 * RECORD_SECONDS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -63,6 +65,9 @@ pub struct HostStatus {
     /// Roughly how long after you speak you hear it in the monitor: engine + I/O + call
     /// simulation + the chosen delay + the output buffer.
     pub monitor_latency_ms: f32,
+    /// The mic has sent only digital silence for a few seconds: usually Windows blocking desktop
+    /// apps from the microphone, or a muted/unplugged device.
+    pub mic_silent: bool,
 }
 
 /// Which audio backend to run.
@@ -244,6 +249,15 @@ pub struct AudioHost {
     tap_stop: Arc<AtomicBool>,
     tap_thread: Mutex<Option<JoinHandle<()>>>,
     ssid: Mutex<Option<String>>,
+    /// No app has read the Resona mic for a while (from the backend).
+    no_listener: Arc<AtomicBool>,
+    /// Something here needs live audio: the window is open, or a calibration, recording, playback
+    /// or monitor is running. Keeps the engine out of its power-saving idle mode.
+    awake: Arc<AtomicBool>,
+    ui_visible: AtomicBool,
+    /// Since when the mic has delivered nothing but digital zeros (Windows privacy block, muted
+    /// or broken device).
+    zero_since: Mutex<Option<Instant>>,
 }
 
 impl AudioHost {
@@ -272,6 +286,10 @@ impl AudioHost {
             tap_stop: Arc::new(AtomicBool::new(false)),
             tap_thread: Mutex::new(None),
             ssid: Mutex::new(None),
+            no_listener: Arc::new(AtomicBool::new(false)),
+            awake: Arc::new(AtomicBool::new(false)),
+            ui_visible: AtomicBool::new(false),
+            zero_since: Mutex::new(None),
         });
         host.spawn_tap_worker(tap_rx);
         host.launch(capture_id);
@@ -320,7 +338,12 @@ impl AudioHost {
             ..Default::default()
         });
         let ctl = self.ctl.clone();
-        be.on_idle(move |idle| ctl.set_idle(idle));
+        let no_listener = self.no_listener.clone();
+        let awake = self.awake.clone();
+        be.on_idle(move |idle| {
+            no_listener.store(idle, Ordering::Relaxed);
+            ctl.set_idle(idle && !awake.load(Ordering::Relaxed));
+        });
         let shared = be.shared();
         (Box::new(be), BackendInfo::Wasapi(shared))
     }
@@ -388,11 +411,51 @@ impl AudioHost {
     pub fn poll_meters(&self) -> Option<UiMeters> {
         let mut g = self.meters.lock().unwrap();
         let (rx, agg) = &mut *g;
+        let (mut frames, mut zero) = (0, true);
         while let Ok(f) = rx.pop() {
             agg.push(&f);
+            frames += 1;
+            zero &= f.in_peak == 0.0;
+        }
+        {
+            let mut z = self.zero_since.lock().unwrap();
+            *z = match (frames, zero) {
+                (0, _) | (_, false) => None, // no audio flowing (idle/stopped), or a real signal
+                (_, true) => Some(z.unwrap_or_else(Instant::now)),
+            };
         }
         self.ctl.housekeeping();
         agg.take()
+    }
+
+    /// The main window was shown or hidden. While it's visible the engine stays awake, so the
+    /// meters, calibration and "Hear yourself" work even when no call app is using the mic.
+    pub fn set_ui_visible(&self, visible: bool) {
+        self.ui_visible.store(visible, Ordering::Relaxed);
+        self.refresh_idle(self.ctl.status().calibration);
+    }
+
+    pub fn start_calibration(&self, skip_speech: bool) {
+        self.ctl.start_calibration(skip_speech);
+        self.refresh_idle(CalibrationPhase::Silence);
+    }
+
+    /// Idle (AI off, silence out, no meters) only when no app is listening *and* nothing here
+    /// needs audio.
+    fn refresh_idle(&self, calibration: CalibrationPhase) {
+        let busy = {
+            let t = self.tap.lock().unwrap();
+            t.rec == RecordingState::Recording || t.monitor || t.play.is_some()
+        };
+        let calibrating = self.ctl.calibration_pending()
+            || matches!(
+                calibration,
+                CalibrationPhase::Silence | CalibrationPhase::Speech
+            );
+        let awake = self.ui_visible.load(Ordering::Relaxed) || busy || calibrating;
+        self.awake.store(awake, Ordering::Relaxed);
+        self.ctl
+            .set_idle(self.no_listener.load(Ordering::Relaxed) && !awake);
     }
 
     pub fn set_ssid(&self, ssid: Option<String>) {
@@ -401,6 +464,7 @@ impl AudioHost {
 
     pub fn status(&self) -> HostStatus {
         self.reap();
+        self.refresh_idle(self.ctl.status().calibration);
         let st = self.ctl.status();
         let run = self.running.lock().unwrap();
         let tap = self.tap.lock().unwrap();
@@ -416,7 +480,9 @@ impl AudioHost {
             vb_cable_missing: false,
             capture_name: "Demo microphone".into(),
             render_name: "Demo output".into(),
-            idle: st.idle,
+            // "No app is using the Resona mic" (the UI's standby), even while the engine is kept
+            // awake for the window.
+            idle: self.no_listener.load(Ordering::Relaxed),
             live_in: Vec::new(),
             cpu_load: st.cpu_load,
             latency_ms: st.latency_ms,
@@ -441,6 +507,11 @@ impl AudioHost {
             listen_as: tap.listen,
             monitor_delay_ms: tap.delay_ms,
             monitor_latency_ms: 0.0,
+            mic_silent: self
+                .zero_since
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() >= MIC_SILENT_AFTER),
         };
         if let Some(r) = run.as_ref() {
             match &r.info {
@@ -580,6 +651,8 @@ impl AudioHost {
         c.after = Vec::with_capacity(RECORD_SAMPLES + 960);
         c.rec = RecordingState::Recording;
         self.tap_on.store(true, Ordering::Relaxed);
+        drop(c);
+        self.refresh_idle(self.ctl.status().calibration);
     }
 
     pub fn playback(&self, after: bool) -> anyhow::Result<()> {
@@ -591,6 +664,8 @@ impl AudioHost {
         c.play_src = c.render_take(after);
         c.play = Some((after, 0));
         c.rec = RecordingState::Playing;
+        drop(c);
+        self.refresh_idle(self.ctl.status().calibration);
         Ok(())
     }
 
@@ -635,6 +710,8 @@ impl AudioHost {
         }
         self.tap_on
             .store(on || c.rec == RecordingState::Recording, Ordering::Relaxed);
+        drop(c);
+        self.refresh_idle(self.ctl.status().calibration);
     }
 
     /// Forget the recording (called when the "Hear yourself" panel closes; docs/PRIVACY.md).
@@ -706,6 +783,60 @@ mod tests {
         assert!(host.status().manual_mute);
         host.shutdown();
         assert!(!host.status().running);
+    }
+
+    /// With no app on the Resona mic the engine idles (no meters, no calibration) — but not while
+    /// the window is open or a calibration or recording needs the mic.
+    #[test]
+    fn stays_awake_while_window_or_calibration_needs_audio() {
+        let p = EngineParams {
+            denoiser: DenoiserKind::Off,
+            ..Default::default()
+        };
+        let host = AudioHost::start(p, BackendChoice::Demo, None).unwrap();
+        let meters_flow = |h: &AudioHost| {
+            h.poll_meters();
+            wait_for(|| h.poll_meters().is_some(), 1.0)
+        };
+        assert!(meters_flow(&host));
+        // The backend reports that nobody has read the mic for a while.
+        host.no_listener.store(true, Ordering::Relaxed);
+        host.set_ui_visible(false);
+        assert!(
+            host.controller().status().idle,
+            "hidden + no listener → idle"
+        );
+        assert!(host.status().idle, "UI shows standby");
+        assert!(!meters_flow(&host), "idle engine publishes no meters");
+
+        host.set_ui_visible(true);
+        assert!(!host.controller().status().idle, "window open → awake");
+        assert!(host.status().idle, "still 'no app is using the mic'");
+        assert!(meters_flow(&host), "meters move while the window is open");
+
+        host.set_ui_visible(false);
+        assert!(host.controller().status().idle);
+        host.start_calibration(true);
+        assert!(
+            !host.controller().status().idle,
+            "calibration wakes the engine"
+        );
+        assert!(
+            wait_for(|| host.status().calibration == CalibrationPhase::Done, 10.0),
+            "calibration completes with the window hidden"
+        );
+        host.status(); // calibration over → back to idle
+        assert!(host.controller().status().idle);
+
+        host.record_start();
+        assert!(
+            !host.controller().status().idle,
+            "recording wakes the engine"
+        );
+        host.discard_recording();
+        host.status();
+        assert!(host.controller().status().idle);
+        host.shutdown();
     }
 
     #[test]

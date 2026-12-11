@@ -5,6 +5,7 @@
 //   ?advanced=1                                         open the Advanced panel
 //   ?cable=0                                            simulate VB-CABLE missing
 //   ?idle=1                                             no app is reading the mic
+//   ?micsilent=1                                        the mic sends pure silence (privacy block)
 
 import type { Bridge, Unlisten } from "./bridge";
 import defaults from "./defaults.json";
@@ -103,6 +104,7 @@ export function createMockBridge(): Bridge {
   let calib: HostStatus["calibration"] = "idle";
   const cableMissing = q.get("cable") === "0";
   const idle = q.get("idle") === "1";
+  const micSilent = q.get("micsilent") === "1";
   // ?update=0.9.0 (found, not installed) or ?update=0.9.0-ready (installed, restart pending).
   const updateQ = q.get("update");
   const update: UpdateInfo | null = updateQ
@@ -157,6 +159,7 @@ export function createMockBridge(): Bridge {
       42 +
       { direct: 0, call: 26.5, weak_call: 26.5, phone: 1 }[settings.listen_as] +
       settings.monitor_delay_ms,
+    mic_silent: micSilent,
   });
 
   const meters = (): UiMeters => {
@@ -186,8 +189,8 @@ export function createMockBridge(): Bridge {
     const outLin = bypass ? inLin : env * 0.25 * gateGain + (g === "ducked" ? 1e-4 : 0);
     const db = (v: number) => (v > 1e-6 ? 20 * Math.log10(v) : -120);
     return {
-      in_peak_db: db(inLin * 1.9),
-      in_rms_db: db(inLin),
+      in_peak_db: micSilent ? -120 : db(inLin * 1.9),
+      in_rms_db: micSilent ? -120 : db(inLin),
       out_peak_db: db(outLin * 1.7),
       out_rms_db: db(outLin),
       gate: g,

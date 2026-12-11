@@ -25,6 +25,18 @@
       <button class="link" onclick={() => app.bridge?.openUrl(cableUrl)}>Get VB-CABLE</button>
     </div>
   </div>
+{:else if app.status?.mic_silent}
+  <div class="banner" role="alert">
+    <Icon name="alert" />
+    <div>
+      <strong>Your mic is sending pure silence.</strong>
+      Windows may be blocking it (Settings → Privacy &amp; security → Microphone → Let desktop apps access
+      your microphone), or the mic is muted.
+      <button class="link" onclick={() => app.bridge?.openUrl("ms-settings:privacy-microphone")}
+        >Open microphone settings</button
+      >
+    </div>
+  </div>
 {:else if app.status?.error}
   <div class="banner" role="alert">
     <Icon name="alert" />

@@ -2,6 +2,7 @@
   import { app } from "../lib/app.svelte";
   import Icon from "./Icon.svelte";
   import Meter from "./Meter.svelte";
+  import MicProblem from "./MicProblem.svelte";
   import Orb from "./Orb.svelte";
 
   const STEPS = ["Welcome", "Virtual cable", "Microphone", "Calibrate", "Your call app"] as const;
@@ -81,6 +82,7 @@
     </select>
     <p>Say something — the bar should move.</p>
     <Meter label="Your mic" rmsDb={app.meters.in_rms_db} peakDb={app.meters.in_peak_db} />
+    <MicProblem />
     <div class="nav">
       <button class="btn ghost" onclick={() => go(1)}>Back</button>
       <button class="btn primary" onclick={() => go(3)}>Continue</button>
