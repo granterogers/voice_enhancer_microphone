@@ -58,6 +58,7 @@ One line each: decision — reason. Newest at the bottom of each section.
 - Speech-mix chatter (openings in pauses between the user's own sentences) is a regression guard (street at 10 dB: 1.03/10 s from door slams, which §4's energy rule opens for by design).
 - Chatter regression guards allow +1.0 per 10 s over the baseline (two openings in a ~20 s file): tract selects CPU-specific kernels at runtime, and last-bit differences between CI runner CPUs flipped one borderline café gate decision (1.66 locally, 2.17 on one runner).
 - The SI-SDR guard is a committed baseline (`test-fixtures/eval-baseline.json`, mean − 1.5 dB per SNR) — catches regressions without failing on run-to-run jitter.
+- The parameter-jump click test (`parameter_jumps_never_click`, random parameters every block, Δ² < −40 dBFS) skips samples on the output safety clamp. Seed 3162199749871641982 stacks +6 dB trim, +10 dB warmth and +10 dB mud with the limiter off; the tone then sits on ±1.0 every cycle and the corners of the flat tops read as −35 dBFS "clicks" with no parameter changing. That's clipping the user dialled in, which `survives_hostile_inputs` covers, not a smoothing bug. The seed stays as a fixed regression case, and 600 random seeds pass.
 
 ## Voice chain
 

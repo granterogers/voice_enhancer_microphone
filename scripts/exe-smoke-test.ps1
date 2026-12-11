@@ -4,6 +4,8 @@
 # (no microphone, no VB-CABLE: the device check passes).
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = "Stop"
+# Any uncaught error fails the step with a non-zero exit code, in Windows PowerShell 5.1 too.
+trap { Write-Host "FAILED: $_"; exit 1 }
 
 # Start a process and wait for it with a time limit, so a hang fails this step instead of the runner.
 function Invoke-Bounded([string]$file, [string[]]$argList, [int]$timeoutSec, [string]$label, [hashtable]$extra = @{}) {
