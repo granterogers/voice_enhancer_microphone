@@ -4,13 +4,15 @@ What CI can't check: real microphones, VB-CABLE, call apps and human ears. Run b
 on at least one desktop and one laptop. Record results (✅ / ❌ + notes) in the release notes.
 
 **Setup:** Windows 11, VB-CABLE installed, a headset and the laptop's built-in mic, Teams or Zoom.
-Use `Resona.exe` from the release candidate (the CI artifact `Resona-exe` or the draft release).
+Use `Resona-Setup.exe` / `Resona.exe` from the release candidate (the CI artifacts `Resona-Setup` and `Resona-exe`) or the release.
 
 ## 1. Install and first run
 
 | # | Step | Expected |
 |---|---|---|
-| 1.0 | In Windows PowerShell (not admin) run `irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 \| iex` | Prints the version and SHA-256, no SmartScreen prompt, Resona starts; *Resona* is in the Start menu; `%LOCALAPPDATA%\Programs\Resona` holds only `Resona.exe`. Running it again says "already installed" |
+| 1.0a | Download `Resona-Setup.exe` from the release in a browser and run it (not as admin) | SmartScreen "unknown publisher" (More info → Run anyway); no UAC prompt; Next → Install → Finish with "Run Resona" ticked starts it; *Resona* in the Start menu; Settings → Apps lists Resona with the release's version |
+| 1.0b | Settings → Apps → Resona → Uninstall | Resona closes and is gone from Start menu and Apps; with *Delete the application data* unticked your settings survive a reinstall |
+| 1.0c | In Windows PowerShell (not admin) run `irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 \| iex` | Downloads the setup, installs silently (no SmartScreen prompt, no desktop shortcut), starts Resona; running it again says "already installed" |
 | 1.1 | Copy `Resona.exe` to an empty folder (e.g. Desktop) and run it | No admin prompt; nothing else appears in that folder |
 | 1.2 | First launch | Onboarding opens; orb animates; no console window |
 | 1.3 | Uninstall VB-CABLE, relaunch, go to step 2 of onboarding | "VB-CABLE isn't installed yet" + Download link opens vb-audio.com |

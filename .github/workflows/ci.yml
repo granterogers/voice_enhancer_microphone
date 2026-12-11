@@ -180,7 +180,7 @@ jobs:
             app/playwright-report/
 
   app-windows:
-    name: Desktop app (Windows build, Resona.exe, smoke test)
+    name: Desktop app (Windows build, Resona.exe + Setup, smoke tests)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -214,26 +214,47 @@ jobs:
       - name: Tests (app)
         working-directory: app/src-tauri
         run: cargo test
-      - name: Build Resona.exe (single file, no installer)
+      - name: Build Resona.exe and Resona-Setup.exe
         working-directory: app
-        run: npx tauri build --no-bundle
+        run: npx tauri build --bundles nsis
       - name: Standalone exe smoke test (--self-test)
         timeout-minutes: 15
         shell: pwsh
-        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/resona.exe
-      - name: Name the artifact Resona.exe
+        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/Resona.exe
+      - name: Collect Resona.exe and Resona-Setup.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item app/src-tauri/target/release/resona.exe dist/Resona.exe
+          Copy-Item app/src-tauri/target/release/Resona.exe dist/Resona.exe
+          $setup = @(Get-ChildItem app/src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "expected one NSIS installer, found $($setup.Count)" }
+          Copy-Item $setup[0].FullName dist/Resona-Setup.exe
+      - name: Setup smoke test (install, Settings > Apps, update, uninstall)
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          ./scripts/setup-smoke-test.ps1 -Setup dist/Resona-Setup.exe -Exe dist/Resona.exe -Version $v
+      - name: One-line installer with this build (through Resona-Setup.exe, Windows PowerShell 5.1)
+        timeout-minutes: 15
+        shell: powershell
+        run: ./scripts/installer-test.ps1 -ReleaseDir dist
+      - name: One-line installer with this build (portable mode, PowerShell 7)
+        timeout-minutes: 15
+        shell: pwsh
+        run: ./scripts/installer-test.ps1 -ReleaseDir dist -Portable
       - uses: actions/upload-artifact@v4
         with:
           name: Resona-exe
           path: dist/Resona.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Resona-Setup
+          path: dist/Resona-Setup.exe
 
   installer:
     # The one-line install (`irm .../install.ps1 | iex`) against the latest published release,
-    # in both shells people paste it into.
+    # in both shells people paste it into (the Windows job tests it against this build).
     name: One-line installer (${{ matrix.shell }})
     runs-on: windows-latest
     timeout-minutes: 15

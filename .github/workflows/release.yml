@@ -92,7 +92,7 @@ jobs:
             out/eval.json
 
   windows:
-    name: Resona.exe
+    name: Resona.exe + Resona-Setup.exe
     needs: plan
     if: needs.plan.outputs.publish == 'true'
     runs-on: windows-latest
@@ -120,24 +120,35 @@ jobs:
       - name: Tests (app)
         working-directory: app/src-tauri
         run: cargo test
-      - name: Build Resona.exe (single file, no installer)
+      - name: Build Resona.exe and Resona-Setup.exe
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          npx tauri build --no-bundle
+          npx tauri build --bundles nsis
       - name: Standalone exe smoke test (--self-test)
         timeout-minutes: 15
         shell: pwsh
-        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/resona.exe
-      - name: Collect Resona.exe
+        run: ./scripts/exe-smoke-test.ps1 -Exe app/src-tauri/target/release/Resona.exe
+      - name: Collect Resona.exe and Resona-Setup.exe
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item app/src-tauri/target/release/resona.exe dist/Resona.exe
+          Copy-Item app/src-tauri/target/release/Resona.exe dist/Resona.exe
+          $setup = @(Get-ChildItem app/src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "expected one NSIS installer, found $($setup.Count)" }
+          Copy-Item $setup[0].FullName dist/Resona-Setup.exe
+      - name: Setup smoke test (install, Settings > Apps, update, uninstall)
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $v = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          ./scripts/setup-smoke-test.ps1 -Setup dist/Resona-Setup.exe -Exe dist/Resona.exe -Version $v
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: dist/Resona.exe
+          path: |
+            dist/Resona.exe
+            dist/Resona-Setup.exe
 
   release:
     name: GitHub Release
@@ -156,11 +167,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Release notes from Conventional Commits (with the exe's SHA-256)
+      - name: Release notes from Conventional Commits (with both files' SHA-256)
         run: |
           sha="$(sha256sum artifacts/exe/Resona.exe | cut -d' ' -f1)"
+          setup_sha="$(sha256sum artifacts/exe/Resona-Setup.exe | cut -d' ' -f1)"
           echo "Resona.exe SHA-256: $sha"
-          SHA256="$sha" scripts/release-notes.sh "$SHA" > notes.md
+          echo "Resona-Setup.exe SHA-256: $setup_sha"
+          SHA256="$sha" SETUP_SHA256="$setup_sha" scripts/release-notes.sh "$SHA" > notes.md
           cat notes.md
       - name: Create or update the release
         env:
@@ -169,14 +182,14 @@ jobs:
           prerelease=""
           [[ "$TAG" == *-* ]] && prerelease="--prerelease"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/exe/Resona.exe --clobber
-            # Releases ship Resona.exe only: drop anything else an older build attached.
-            gh release view "$TAG" --json assets -q '.assets[].name' | grep -vx 'Resona.exe' |
+            gh release upload "$TAG" artifacts/exe/Resona-Setup.exe artifacts/exe/Resona.exe --clobber
+            # Releases ship these two files only: drop anything else an older build attached.
+            gh release view "$TAG" --json assets -q '.assets[].name' | grep -vx -e 'Resona.exe' -e 'Resona-Setup.exe' |
               while read -r name; do gh release delete-asset "$TAG" "$name" -y; done || true
             gh release edit "$TAG" --title "Resona ${TAG#v}" --notes-file notes.md
           else
             # Creates the tag at the built commit if it doesn't exist yet.
-            gh release create "$TAG" artifacts/exe/Resona.exe --target "$SHA" \
+            gh release create "$TAG" artifacts/exe/Resona-Setup.exe artifacts/exe/Resona.exe --target "$SHA" \
               --title "Resona ${TAG#v}" --notes-file notes.md $prerelease
           fi
 

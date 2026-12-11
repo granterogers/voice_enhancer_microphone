@@ -1,6 +1,8 @@
 # End-to-end self-update check (release.yml, after a release is published): run the previous
 # release's Resona.exe minimised to the tray, as a real user would, and wait for it to find the new
-# release on GitHub, download and verify it, swap it in place and restart itself on it.
+# release on GitHub, download and verify it, swap it in place and restart itself on it. When the
+# previous release has Resona-Setup.exe (0.1.3+), it's installed with that first, and the version
+# shown in Settings > Apps must follow the update too.
 param(
   [Parameter(Mandatory = $true)][string]$Repo,
   [Parameter(Mandatory = $true)][string]$Tag
@@ -33,11 +35,27 @@ $prev = $releases | Where-Object {
 if (-not $prev) { Write-Host "No earlier release ships Resona.exe; nothing to test."; exit 0 }
 Write-Host "Updating from $($prev.tag_name) to $Tag"
 
-$dir = Join-Path $env:RUNNER_TEMP "resona-e2e"
-Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory $dir | Out-Null
+$viaSetup = [bool]($prev.assets | Where-Object { $_.name -eq "Resona-Setup.exe" })
+$uninstKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Resona"
+if ($viaSetup) {
+  $dl = Join-Path $env:RUNNER_TEMP "resona-e2e-setup"
+  New-Item -ItemType Directory -Force $dl | Out-Null
+  gh release download $prev.tag_name --repo $Repo --pattern "Resona-Setup.exe" --dir $dl --clobber
+  Write-Host "Installing $($prev.tag_name) with Resona-Setup.exe /S"
+  $s = Start-Process -FilePath (Join-Path $dl "Resona-Setup.exe") -ArgumentList "/S" -PassThru
+  $null = $s.Handle
+  if (-not $s.WaitForExit(300000)) { throw "Resona-Setup.exe /S timed out" }
+  if ($s.ExitCode -ne 0) { throw "Resona-Setup.exe /S exited with $($s.ExitCode)" }
+  $dir = Join-Path $env:LOCALAPPDATA "Resona"
+  Write-Host "Settings > Apps shows $((Get-ItemProperty $uninstKey).DisplayVersion)"
+} else {
+  $dir = Join-Path $env:RUNNER_TEMP "resona-e2e"
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory $dir | Out-Null
+  gh release download $prev.tag_name --repo $Repo --pattern "Resona.exe" --dir $dir
+}
 $exe = Join-Path $dir "Resona.exe"
-gh release download $prev.tag_name --repo $Repo --pattern "Resona.exe" --dir $dir
+$keep = @("Resona.exe", "uninstall.exe")
 $old = Get-SelfTestVersion $exe
 Write-Host "Starting version: $old"
 if ($old -eq $new) { throw "the previous release already reports $new" }
@@ -77,12 +95,18 @@ try {
   Write-Host "Resona.exe now reports $now"
   if ($now -ne $new) { throw "expected $new, got $now" }
   for ($i = 0; $i -lt 40; $i++) {
-    $extra = Get-ChildItem $dir -Force | Where-Object { $_.Name -ne "Resona.exe" }
+    $extra = Get-ChildItem $dir -Force | Where-Object { $_.Name -notin $keep }
     if (-not $extra) { break }
     Start-Sleep -Milliseconds 500
   }
   if ($extra) { throw "files left beside Resona.exe: $($extra.Name -join ', ')" }
-  Write-Host "Updated $($prev.tag_name) -> $Tag in $([int]((Get-Date) - $start).TotalSeconds) s; only Resona.exe in the folder."
+  if ($viaSetup) {
+    $shown = (Get-ItemProperty $uninstKey).DisplayVersion
+    Write-Host "Settings > Apps now shows $shown"
+    if ($shown -ne $new) { throw "Settings > Apps shows $shown after the update, expected $new" }
+  }
+  $how = if ($viaSetup) { "installed with Resona-Setup.exe" } else { "portable" }
+  Write-Host "Updated $($prev.tag_name) -> $Tag ($how) in $([int]((Get-Date) - $start).TotalSeconds) s; nothing extra left in the folder."
 } finally {
   Get-ResonaProcesses | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }

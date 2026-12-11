@@ -84,7 +84,7 @@
             <a class="btn" href="#how">How it works</a>
           </div>
           <p class="fine" id="download-meta">
-            x64 · one file, no install · needs the free
+            x64 · installs without admin · needs the free
             <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver
           </p>
           <div class="cmd" role="group" aria-labelledby="cmd-label">
@@ -252,10 +252,16 @@
             <li>
               <h3>Install Resona</h3>
               <p>
-                Paste the PowerShell command above: it downloads the latest Resona.exe, checks its
-                fingerprint, adds it to the Start menu and starts it. Or download Resona.exe and run
-                it; it's a single file, nothing to unpack. A browser download may show "Windows
-                protected your PC" because the app isn't code-signed yet: choose
+                Run the installer from the download button: Next, Install, done. It installs for
+                your Windows account only (no admin), adds Resona to the Start menu, and you can
+                remove it from Settings → Apps. The PowerShell command above does the same with no
+                clicks. Prefer a single file with no installer?
+                <a
+                  href="https://github.com/granterogers/voice_enhancer_microphone/releases/latest/download/Resona.exe"
+                  >Download Resona.exe</a
+                >
+                and run it from any folder. A browser download may show "Windows protected your PC"
+                because the app isn't code-signed yet: choose
                 <strong>More info → Run anyway</strong>.
               </p>
             </li>
@@ -309,8 +315,8 @@
             <summary>Why does Windows say "unknown publisher"?</summary>
             <p>
               Resona isn't code-signed yet, so SmartScreen shows a warning the first time. Choose
-              More info → Run anyway. Every release lists the SHA-256 of Resona.exe so you can
-              verify the download, and the source is on GitHub.
+              More info → Run anyway. Every release lists the SHA-256 of Resona-Setup.exe and
+              Resona.exe so you can verify the download, and the source is on GitHub.
             </p>
           </details>
           <details>

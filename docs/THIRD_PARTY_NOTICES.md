@@ -44,6 +44,12 @@ single-instance, opener) — MIT OR Apache-2.0; `ureq` (MIT OR Apache-2.0) with 
 (Apache-2.0) and `windows-sys` (MIT OR Apache-2.0) for automatic updates; `env_logger`
 (MIT OR Apache-2.0). Microsoft Edge WebView2 is part of Windows 11 and is not redistributed.
 
+`Resona-Setup.exe` is built by Tauri's bundler (MIT OR Apache-2.0) with
+[NSIS](https://nsis.sourceforge.io/) 3.13 (zlib/libpng licence; the installer stub and its
+plug-ins) and [nsis_tauri_utils](https://github.com/tauri-apps/nsis-tauri-utils) (MIT OR
+Apache-2.0). If WebView2 is missing, the installer runs Microsoft's WebView2 bootstrapper, which it
+downloads from Microsoft at install time.
+
 ## App front end and website
 
 [Svelte](https://svelte.dev/) 5 (MIT), [Vite](https://vite.dev/) (MIT), TypeScript (Apache-2.0),
