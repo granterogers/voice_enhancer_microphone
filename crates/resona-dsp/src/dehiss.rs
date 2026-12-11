@@ -6,12 +6,14 @@
 //! condenser mics hiss at −60…−55 dBFS, which is clearly audible under a voice once the chain's
 //! compressor and leveler lift it. This stage keys on the hiss floor of the **raw** microphone
 //! (measured before the denoiser, where the hiss is still there to measure) and applies downward
-//! expansion through a **dynamic high shelf**. At 0 dB a shelf is exactly the identity, so while
-//! the band is open the stage passes the signal bit for bit, phase included (a crossover split,
-//! `lp + g·hp`, is flat in magnitude but rotates the phase of everything near the split all the
-//! time, which cost 20 dB of SI-SDR in the eval for no audible gain). A shelf never boosts, so
-//! cutting leaves no bump below the corner either (a subtractive split does: up to +2 dB around
-//! 3.5–5 kHz, which reads as harshness).
+//! expansion through a **dynamic high shelf** built as two first-order sections
+//! `y = x + (g − 1)·hp₁(x)`. Each is exactly a first-order high shelf of gain `g`: it never boosts
+//! (no bump below the corner, which a subtractive split with a 2nd-order high-pass has), and at
+//! `g = 1` it is the identity, so while the band is open the stage passes the signal bit for bit,
+//! phase included (a crossover split, `lp + g·hp`, rotates the phase around the split all the
+//! time, which cost 20 dB of SI-SDR in the eval for nothing audible). The gain sits *outside*
+//! the fixed filters, so moving it can't click — recomputing a biquad shelf's coefficients while
+//! the gain moves did, up to −24 dBFS on loud low-frequency input.
 
 use crate::biquad::{Biquad, Coefs};
 use crate::util::{pow_to_db, tc_coef};
@@ -31,24 +33,20 @@ const SLOPE: f32 = 1.5;
 /// cut fades out between these two distances below the floor.
 const FADE_BELOW_FLOOR_DB: (f32, f32) = (14.0, 22.0);
 
-/// Coefficients are recomputed from the smoothed gain this often (samples).
-const COEF_EVERY: usize = 16;
-
 #[derive(Clone, Debug)]
 pub struct Dehiss {
     /// Sidechain: the raw microphone's high band.
     raw_hp: Biquad,
     /// Level detector on the main path (2nd-order Butterworth high-pass, two sections).
     det: [Biquad; 2],
-    /// The dynamic shelf (identity while open).
-    shelf: Biquad,
-    cos_w: f64,
-    alpha: f64,
+    /// The two fixed first-order high-passes of the shelf sections.
+    shelf_hp: [Biquad; 2],
     floor_db: f32,
     floor_seeded: bool,
     floor_up: f32,
     floor_down: f32,
     max_cut_db: f32,
+    /// Per-section gain (√ of the total, so two sections give the full cut).
     gain: f32,
     open_coef: f32,
     close_coef: f32,
@@ -62,14 +60,10 @@ impl Dehiss {
     /// disables the stage).
     pub fn new(split_hz: f32, max_cut_db: f32, fs: f32) -> Self {
         let blocks_per_s = fs / crate::BLOCK as f32;
-        let w0 = 2.0 * std::f64::consts::PI * (split_hz as f64).min(fs as f64 * 0.45) / fs as f64;
         Self {
             raw_hp: Biquad::new(Coefs::highpass(split_hz, 0.707, fs)),
             det: [Biquad::new(Coefs::highpass(split_hz, 0.707, fs)); 2],
-            shelf: Biquad::new(Coefs::IDENTITY),
-            cos_w: w0.cos(),
-            // Shelf slope S = 1 (as `Coefs::high_shelf`).
-            alpha: w0.sin() / 2.0 * 2f64.sqrt(),
+            shelf_hp: [Biquad::new(Coefs::highpass1(split_hz, fs)); 2],
             floor_db: -70.0,
             floor_seeded: false,
             // The floor follows quiet blocks down quickly and creeps up slowly through speech.
@@ -116,22 +110,6 @@ impl Dehiss {
         self.floor_db = self.floor_db.clamp(-110.0, -20.0);
     }
 
-    /// RBJ high shelf for a linear gain `g` (≤ 1): A = 10^(dB/40) = √g. At g = 1 the numerator
-    /// equals the denominator, so the filter is exactly the identity.
-    fn shelf_coefs(&self, g: f32) -> Coefs {
-        let a = (g.max(1e-4) as f64).sqrt();
-        let c = self.cos_w;
-        let sq = 2.0 * a.sqrt() * self.alpha;
-        let a0 = (a + 1.0) - (a - 1.0) * c + sq;
-        Coefs {
-            b0: (a * ((a + 1.0) + (a - 1.0) * c + sq) / a0) as f32,
-            b1: (-2.0 * a * ((a - 1.0) + (a + 1.0) * c) / a0) as f32,
-            b2: (a * ((a + 1.0) + (a - 1.0) * c - sq) / a0) as f32,
-            a1: (2.0 * ((a - 1.0) - (a + 1.0) * c) / a0) as f32,
-            a2: (((a + 1.0) - (a - 1.0) * c - sq) / a0) as f32,
-        }
-    }
-
     /// Process one block of the main path in place.
     pub fn process(&mut self, buf: &mut [f32]) {
         if buf.is_empty() {
@@ -153,33 +131,27 @@ impl Dehiss {
             let (near, far) = FADE_BELOW_FLOOR_DB;
             cut * ((d + far) / (far - near)).clamp(0.0, 1.0)
         };
-        self.target = crate::db_to_lin(gain_db);
-        if self.gain >= 1.0 && self.target >= 1.0 {
-            // Open: the shelf is the identity; keep it that way without touching the samples.
-            self.shelf = Biquad::new(Coefs::IDENTITY);
-            self.block_gr_db = 0.0;
-            return;
-        }
+        // Two sections share the cut: each gets half of it in dB.
+        self.target = crate::db_to_lin(gain_db * 0.5);
         let mut min_g = 1.0f32;
-        for chunk in buf.chunks_mut(COEF_EVERY) {
+        for x in buf.iter_mut() {
             let c = if self.target > self.gain {
                 self.open_coef
             } else {
                 self.close_coef
             };
-            // Per-sample smoothing, applied over the chunk at once.
-            self.gain = self.target + c.powi(chunk.len() as i32) * (self.gain - self.target);
-            if self.target >= 1.0 && self.gain > 0.999 {
-                self.gain = 1.0;
-            }
+            self.gain = self.target + c * (self.gain - self.target);
             min_g = min_g.min(self.gain);
-            self.shelf.c = self.shelf_coefs(self.gain);
-            for x in chunk.iter_mut() {
-                *x = self.shelf.tick(*x);
-            }
+            // The high-passes always run, so their state is current whenever the cut starts.
+            let k = self.gain - 1.0;
+            let y1 = *x + k * self.shelf_hp[0].tick(*x);
+            *x = y1 + k * self.shelf_hp[1].tick(y1);
         }
         self.gain = crate::util::flush(self.gain);
-        self.block_gr_db = crate::util::lin_to_db(min_g).min(0.0);
+        if self.target >= 1.0 && self.gain > 0.9999 {
+            self.gain = 1.0;
+        }
+        self.block_gr_db = 2.0 * crate::util::lin_to_db(min_g).min(0.0);
     }
 }
 
