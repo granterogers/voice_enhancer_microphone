@@ -28,20 +28,27 @@ export function published(releases: GhRelease[]): GhRelease[] {
 }
 
 /**
- * The file to offer from the newest published release: the single-file `Resona.exe` (portable, no
- * installer). Older releases only had installers, so fall back to an installer .exe, then an .msi.
+ * The file to offer from the newest published release: `Resona-Setup.exe` (0.1.3+), else the
+ * single-file `Resona.exe` (0.1.1–0.1.2), else an older release's installer .exe, then an .msi.
  * `null` when no release has anything to download yet.
  */
 export function pickDownload(releases: GhRelease[]): Download | null {
   for (const r of published(releases)) {
+    const setup = r.assets.find((a) => /^resona-setup\.exe$/i.test(a.name));
     const app = r.assets.find((a) => /^resona\.exe$/i.test(a.name));
     const exe = r.assets.find((a) => /\.exe$/i.test(a.name));
     const msi = r.assets.find((a) => /\.msi$/i.test(a.name));
-    const asset = app ?? exe ?? msi;
+    const asset = setup ?? app ?? exe ?? msi;
     if (asset) {
       return {
         url: asset.browser_download_url,
-        label: app ? "Single-file app" : exe ? "Installer (.exe)" : "Installer (.msi)",
+        label: setup
+          ? "Installer"
+          : app
+            ? "Single-file app"
+            : exe
+              ? "Installer (.exe)"
+              : "Installer (.msi)",
         version: r.tag_name.replace(/^v/, ""),
         sizeMb: asset.size > 0 ? Math.round((asset.size / 1048576) * 10) / 10 : null,
       };

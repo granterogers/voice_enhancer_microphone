@@ -15,13 +15,14 @@ What's done is in the README. These are the next steps, in priority order.
 2. **Real-hardware validation matrix.** Run `docs/MANUAL_TEST.md` on: USB condenser (48 kHz),
    laptop array (Realtek, 16/48 kHz), Bluetooth HFP headset (16 kHz), USB-C dongle (44.1 kHz), and
    with Teams, Zoom, Meet and Discord. Record results in the release notes.
-3. **Code signing.** Sign `Resona.exe` (Azure Trusted Signing or an OV certificate).
+3. **Code signing.** Sign `Resona.exe` and `Resona-Setup.exe` (Azure Trusted Signing or an OV certificate).
    Without it, SmartScreen warns on first run.
 4. **Bundled virtual device (optional).** VB-CABLE is donationware and installed separately. A
    signed, open-source virtual audio driver (e.g. based on Microsoft's SysVAD sample) would remove
    a setup step, but needs EV signing and WHQL attestation.
-5. **Installers (optional).** Releases ship one portable `Resona.exe`. An NSIS/MSI build (Start-menu
-   entry, managed deployment) is a `bundle.active` switch in `tauri.conf.json` away if anyone needs it.
+5. **Managed deployment.** Releases ship a per-user `Resona-Setup.exe` and the portable `Resona.exe`.
+   For IT rollouts (Intune and similar) add a per-machine MSI and a winget manifest — both want
+   code signing (item 3) first.
 
 ## Later
 

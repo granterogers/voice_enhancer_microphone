@@ -13,8 +13,10 @@ Resona processes your voice **entirely on your computer**.
   against the SHA-256 in the release notes and must pass its own self-test before it replaces
   the app. Turn the setting off and Resona makes no network requests at all.
   Downloads are staged in `%LOCALAPPDATA%\app.resona.desktop\update\` and removed afterwards.
-* **The one-line installer** (`install.ps1`) makes the same two requests (GitHub's release API
-  and the `Resona.exe` download) and nothing else.
+* **Installing.** `Resona-Setup.exe` makes no network requests, except on a PC without Microsoft
+  Edge WebView2 (it's part of Windows 11), where it fetches Microsoft's WebView2 installer. The
+  one-line installer (`install.ps1`) asks GitHub's release API for the latest release and downloads
+  `Resona-Setup.exe` (or `Resona.exe`) from it, and nothing else.
 * **Recordings stay in memory.** The 10-second "Hear yourself" test keeps audio in RAM only and
   discards it when you close the panel. Nothing is written to disk. Live monitor plays to your
   own speakers/headphones only. The "Listen as" call simulations (Opus, phone line) run on your
@@ -25,5 +27,6 @@ Resona processes your voice **entirely on your computer**.
 * **Settings** (presets, devices, hotkeys, Wi-Fi rules) are stored locally in
   `%APPDATA%\app.resona.desktop\` (`settings.json`, `params.json`, `presets\`). Wi-Fi (SSID) rules read the current network name locally to
   switch presets; the name is never sent anywhere.
-* **Removing Resona:** turn off *Start with Windows*, delete `Resona.exe`, and delete
-  `%APPDATA%\app.resona.desktop` to remove your settings too. Resona writes nothing beside the exe.
+* **Removing Resona:** Settings → Apps → Resona → Uninstall (tick *Delete the application data*
+  to remove your settings too). For the portable exe: turn off *Start with Windows*, delete
+  `Resona.exe`, and delete `%APPDATA%\app.resona.desktop`. Resona writes nothing beside the exe.

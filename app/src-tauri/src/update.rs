@@ -5,6 +5,9 @@
 //! notes, run the download's own `--self-test` (it must start, load its models and report the
 //! expected version), then swap it in place of the running exe. The running copy keeps working;
 //! the new version starts at the next launch, or straight away at a quiet moment (see `lib.rs`).
+//!
+//! A copy installed with `Resona-Setup.exe` updates the same way, and the version shown in
+//! Settings → Apps is brought up to date.
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -201,7 +204,9 @@ pub fn install(r: &Release, staging_dir: &Path) -> anyhow::Result<()> {
     let result = (|| {
         download(r, &staged)?;
         verify_runs(&staged, &r.version)?;
+        let dir = exe_dir();
         self_replace::self_replace(&staged)?;
+        record_installed_version(dir.as_deref(), &r.version);
         Ok(())
     })();
     let _ = std::fs::remove_file(&staged);
@@ -212,8 +217,112 @@ pub fn install(r: &Release, staging_dir: &Path) -> anyhow::Result<()> {
 /// local file, which must be this same version.
 pub fn apply_local(staged: &Path) -> anyhow::Result<()> {
     verify_runs(staged, VERSION)?;
+    let dir = exe_dir();
     self_replace::self_replace(staged)?;
+    record_installed_version(dir.as_deref(), VERSION);
     Ok(())
+}
+
+/// The running exe's folder, read before the swap (afterwards the running image may have been
+/// moved aside).
+fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+}
+
+/// The Settings → Apps entry `Resona-Setup.exe` writes (per-user install).
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Resona";
+
+/// Whether the uninstall entry's `InstallLocation` (the installer writes it quoted) is `dir`.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build reads the registry
+pub fn same_install_dir(install_location: &str, dir: &Path) -> bool {
+    fn norm(s: &str) -> String {
+        s.trim()
+            .trim_matches('"')
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    }
+    let loc = norm(install_location);
+    !loc.is_empty() && loc == norm(&dir.to_string_lossy())
+}
+
+/// After an update, if this copy is the one `Resona-Setup.exe` installed, set the version shown in
+/// Settings → Apps to `version`. A portable copy (no entry, or an entry for another folder) is left
+/// alone. Failures are logged, never fatal: the update itself has already succeeded.
+fn record_installed_version(dir: Option<&Path>, version: &str) {
+    let Some(dir) = dir else { return };
+    #[cfg(windows)]
+    if let Some(loc) = registry::read_hkcu(UNINSTALL_KEY, "InstallLocation") {
+        if same_install_dir(&loc, dir) {
+            match registry::write_hkcu(UNINSTALL_KEY, "DisplayVersion", version) {
+                Ok(()) => log::info!("Settings → Apps now shows Resona {version}"),
+                Err(e) => log::warn!("couldn't update the version in Settings → Apps: {e}"),
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (dir, version, UNINSTALL_KEY);
+}
+
+#[cfg(windows)]
+mod registry {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn read_hkcu(key: &str, value: &str) -> Option<String> {
+        let (k, v) = (wide(key), wide(value));
+        let mut buf = vec![0u16; 1024];
+        let mut bytes = (buf.len() * 2) as u32;
+        // SAFETY: NUL-terminated key and value names; `buf` has room for `bytes` bytes.
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                k.as_ptr(),
+                v.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+        let len = (bytes as usize / 2).min(buf.len());
+        Some(
+            String::from_utf16_lossy(&buf[..len])
+                .trim_end_matches('\0')
+                .to_string(),
+        )
+    }
+
+    pub fn write_hkcu(key: &str, value: &str, data: &str) -> std::io::Result<()> {
+        let (k, v, d) = (wide(key), wide(value), wide(data));
+        // SAFETY: NUL-terminated strings; the size in bytes includes the terminating NUL.
+        let rc = unsafe {
+            RegSetKeyValueW(
+                HKEY_CURRENT_USER,
+                k.as_ptr(),
+                v.as_ptr(),
+                REG_SZ,
+                d.as_ptr().cast(),
+                (d.len() * 2) as u32,
+            )
+        };
+        if rc == ERROR_SUCCESS {
+            Ok(())
+        } else {
+            Err(std::io::Error::from_raw_os_error(rc as i32))
+        }
+    }
 }
 
 /// Where updates are staged: `%LOCALAPPDATA%\app.resona.desktop\update` (never beside the exe).
@@ -293,6 +402,12 @@ mod tests {
         assert_eq!(sha256_from_notes(&notes).as_deref(), Some(SHA));
         assert_eq!(sha256_from_notes("SHA-256 of `Resona.exe`: `abc`"), None);
         assert_eq!(sha256_from_notes("no checksum here"), None);
+        // Since 0.1.3 the notes list the installer first; the exe's line must still win.
+        let both = format!(
+            "SHA-256 of `Resona-Setup.exe`: `{}`\n\nSHA-256 of `Resona.exe`: `{SHA}`\n",
+            "b".repeat(64)
+        );
+        assert_eq!(sha256_from_notes(&both).as_deref(), Some(SHA));
     }
 
     #[test]
@@ -346,6 +461,22 @@ mod tests {
             ..base
         };
         assert!(download(&no_url, &dir.join("x.exe")).is_err());
+    }
+
+    #[test]
+    fn install_dir_matching() {
+        let dir = Path::new(r"C:\Users\a\AppData\Local\Resona");
+        assert!(same_install_dir(
+            r#""C:\Users\a\AppData\Local\Resona""#,
+            dir
+        ));
+        assert!(same_install_dir(r"c:\users\A\AppData\Local\Resona\", dir));
+        assert!(!same_install_dir(
+            r#""C:\Users\a\AppData\Local\Programs\Resona""#,
+            dir
+        ));
+        assert!(!same_install_dir("", dir));
+        assert!(!same_install_dir("\"\"", dir));
     }
 
     #[test]

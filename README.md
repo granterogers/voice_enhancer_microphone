@@ -35,39 +35,41 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 
 ## Install
 
-**One command** (PowerShell, no admin):
+1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
+2. Download **`Resona-Setup.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
+   and run it: Next, Install, done. It installs for your Windows account only (no admin prompt)
+   into `%LOCALAPPDATA%\Resona`, adds Resona to the Start menu and to **Settings → Apps**, and
+   starts it.
+3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
+   microphone in your call app.
+
+**One command instead** (PowerShell, no admin, no clicks): the same install, run silently.
 
 ```powershell
 irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
 ```
 
-It downloads the latest `Resona.exe`, checks its SHA-256 against the release notes and GitHub's
-own digest, puts it in `%LOCALAPPDATA%\Programs\Resona`, adds a Start menu shortcut and starts it.
-Run it again any time to repair or update; from then on Resona keeps itself up to date. From
-Command Prompt: `powershell -c "irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex"`. Install
-**[VB-CABLE](https://vb-audio.com/Cable/)** too if you haven't (the installer tells you if it's
-missing). To remove it: `& ([scriptblock]::Create((irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1))) -Uninstall`.
+It downloads the latest `Resona-Setup.exe`, checks its SHA-256 against the release notes and
+GitHub's own digest, installs and starts Resona. Run it again any time to repair or update. From
+Command Prompt: `powershell -c "irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex"`. It tells you if VB-CABLE is missing.
 
-**Or by hand:**
+**No installer:** `Resona.exe` on the same release page is the same app as one portable file
+(no DLLs or model files beside it; the AI models are built in). Run it from a folder you can
+write to, so it can update itself. (`… | iex` with `$env:RESONA_PORTABLE=1` set does this for you.)
 
-1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
-2. Download **`Resona.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
-   and run it. It's one portable file — no installer, no admin prompt, no DLLs or model files
-   beside it (the AI models are built in). Keep it in a folder you can write to (Desktop,
-   Documents, Downloads…) so it can update itself.
-3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
-   microphone in your call app.
+Every copy, installed or portable, **keeps itself up to date** from GitHub Releases.
 
-**SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so a copy
-downloaded with a browser shows "Windows protected your PC — unknown publisher" on first run.
+**SmartScreen:** builds aren't code-signed yet (see [ROADMAP](docs/ROADMAP.md)), so a file
+downloaded with a browser shows "Windows protected your PC — unknown publisher" when you open it.
 Choose **More info → Run anyway**. The one-line install doesn't get this prompt, because files
 PowerShell downloads aren't marked as coming from the internet. (With *Smart App Control* turned on,
 Windows blocks unsigned apps however they arrive; signing fixes that.) The release notes list the
-SHA-256 of `Resona.exe`; check with `Get-FileHash .\Resona.exe` in PowerShell.
+SHA-256 of both files; check with `Get-FileHash .\Resona-Setup.exe` in PowerShell.
 
-**Removing it:** if you used the one-line install, run its `-Uninstall` command above. Otherwise turn off *Start with Windows* in Settings, then delete `Resona.exe`. Your settings
-live in `%APPDATA%\app.resona.desktop` (delete that folder too to remove them). If you move the exe,
-toggle *Start with Windows* off and on so it points at the new location.
+**Removing it:** Settings → Apps → Resona → Uninstall (or
+`& ([scriptblock]::Create((irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1))) -Uninstall`). For the portable exe, turn off *Start with
+Windows* in Settings, then delete `Resona.exe`. Your settings live in `%APPDATA%\app.resona.desktop`
+(delete that folder too to remove them).
 
 Listen to a before/after demo on the [website](https://granterogers.github.io/voice_enhancer_microphone/#demo).
 
@@ -110,7 +112,8 @@ backend with clock drift and device changes, a soak test with a counting allocat
 allocations; 2 h nightly), an objective eval (SI-SDR, onset preservation, silence floor, gate
 chatter, loudness, latency, p99 block time) against a committed baseline, cargo-fuzz, Criterion
 benchmarks, Vitest + Playwright + axe for the UI, Lighthouse for the site, and a Windows smoke test
-that runs `Resona.exe --self-test` alone in an empty folder and checks it imports only Windows DLLs.
+that runs `Resona.exe --self-test` alone in an empty folder and checks it imports only Windows DLLs,
+then installs, updates and uninstalls `Resona-Setup.exe` silently.
 
 ## Build from source
 
@@ -147,8 +150,8 @@ fixtures, run the eval, benchmark, self-test).
 
 * Releases: run `scripts/bump-version.sh X.Y.Z` and merge to `main`. When the version on `main`
   goes up, `release.yml` runs the eval (strict; the report stays a run artifact) and the app tests,
-  builds and smoke-tests `Resona.exe`, then creates tag `vX.Y.Z` and a GitHub Release with that one
-  file and notes generated from Conventional Commits (including its SHA-256). Installed copies pick
+  builds and smoke-tests `Resona-Setup.exe` and `Resona.exe`, then creates tag `vX.Y.Z` and a GitHub
+  Release with those two files and notes generated from Conventional Commits (including both SHA-256s). Installed copies pick
   it up within 6 hours. A last job starts the previous release on a Windows runner and checks that
   it updates and restarts itself onto the new one. (Pushing a `v*` tag by hand also releases.)
 * Website: `pages.yml` deploys `/site` on every push to `main`. One-off setup: Settings → Pages →

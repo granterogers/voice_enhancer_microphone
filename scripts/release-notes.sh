@@ -42,25 +42,34 @@ for k in "${order[@]}"; do
   printf '### %s\n\n%s\n' "$h" "${items[$k]}"
 done
 sha="${SHA256:-}"
+setup_sha="${SETUP_SHA256:-}"
 cat <<NOTE
 ### Install
 
-One command in PowerShell (no admin; checks the SHA-256, adds a Start menu shortcut):
+1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free donationware) if you haven't already.
+2. Download **\`Resona-Setup.exe\`** below and run it: Next, Install, done. It installs for your
+   Windows account only, so there's no admin prompt, and you can remove it from Settings → Apps.
+3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
+   choose **More info → Run anyway**.
+
+Or in one command from PowerShell (same install, no clicks):
 
 \`\`\`powershell
 irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
 \`\`\`
 
-Or by hand:
-
-1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free donationware) if you haven't already.
-2. Download **\`Resona.exe\`** below and run it. It's a single portable file: no installer, no admin
-   prompt, nothing else to unpack. Keep it wherever you like.
-3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
-   choose **More info → Run anyway**.
+Prefer no installer? **\`Resona.exe\`** is the same app as a single portable file; run it from any
+folder you can write to. Every copy keeps itself up to date.
 NOTE
 echo
 echo "Third-party licences (including libopus, BSD-3-Clause): [docs/THIRD_PARTY_NOTICES.md](${repo_url}/blob/main/docs/THIRD_PARTY_NOTICES.md)."
+if [[ -n "$setup_sha" ]]; then
+  printf '\nSHA-256 of `Resona-Setup.exe`: `%s`\n' "$setup_sha"
+fi
 if [[ -n "$sha" ]]; then
-  printf '\nSHA-256 of `Resona.exe`: `%s`\n(check in PowerShell with `Get-FileHash .\\Resona.exe`)\n' "$sha"
+  # The app's updater and install.ps1 read this exact line.
+  printf '\nSHA-256 of `Resona.exe`: `%s`\n' "$sha"
+fi
+if [[ -n "$sha$setup_sha" ]]; then
+  printf '\n(check in PowerShell with `Get-FileHash .\\Resona-Setup.exe`)\n'
 fi

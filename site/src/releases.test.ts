@@ -14,6 +14,14 @@ const rel = (over: Partial<GhRelease>): GhRelease => ({
 });
 
 describe("pickDownload", () => {
+  it("offers Resona-Setup.exe when the release has it", () => {
+    const d = pickDownload([
+      rel({ tag_name: "v0.1.3", assets: [asset("Resona.exe"), asset("Resona-Setup.exe")] }),
+    ]);
+    expect(d?.version).toBe("0.1.3");
+    expect(d?.url).toMatch(/\/Resona-Setup\.exe$/);
+    expect(d?.label).toBe("Installer");
+  });
   it("offers Resona.exe from the newest published release", () => {
     const d = pickDownload([
       rel({ tag_name: "v0.3.0", draft: true, assets: [asset("Resona.exe")] }),
