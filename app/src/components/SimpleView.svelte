@@ -108,6 +108,14 @@
       {/each}
     </div>
   {/if}
+  <div class="recal">
+    <p id="recal-hint">
+      Moved somewhere new, or the noise changed? Resona re-learns the room in about 10 seconds.
+    </p>
+    <button class="btn" aria-describedby="recal-hint" onclick={() => (app.dialog = "calibrate")}>
+      <Icon name="target" size={18} /> Recalibrate
+    </button>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="voice-title">
@@ -289,6 +297,22 @@
   }
   .place[aria-checked="true"] :global(svg) {
     color: var(--live);
+  }
+  .recal {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+  }
+  .recal p {
+    flex: 1;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .recal .btn {
+    flex: none;
   }
   .segs {
     display: flex;

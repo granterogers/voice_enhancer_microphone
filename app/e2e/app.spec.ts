@@ -184,6 +184,12 @@ test.describe("dialogs", () => {
     await expect(dlg).toBeHidden();
   });
 
+  test("recalibrate on the main screen opens calibration", async ({ page }) => {
+    await ready(page);
+    await page.getByRole("button", { name: "Recalibrate" }).click();
+    await expect(page.getByRole("dialog", { name: "Calibrate for this room" })).toBeVisible();
+  });
+
   test("calibration runs silence then speech", async ({ page }) => {
     await ready(page);
     await page.getByRole("button", { name: "Settings" }).click();

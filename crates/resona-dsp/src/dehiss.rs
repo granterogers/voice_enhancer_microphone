@@ -26,6 +26,10 @@ pub const TOP_SPLIT_HZ: f32 = 10_000.0;
 const THRESHOLD_ABOVE_FLOOR_DB: f32 = 8.0;
 /// Downward expansion slope below the threshold (gain dB per dB of level).
 const SLOPE: f32 = 1.5;
+/// Hiss that leaks through the denoiser sits near the raw floor. A band far *below* it means the
+/// denoiser has already removed that noise (loud babble, fans) and what is left is voice: the
+/// cut fades out between these two distances below the floor.
+const FADE_BELOW_FLOOR_DB: (f32, f32) = (14.0, 22.0);
 
 /// Coefficients are recomputed from the smoothed gain this often (samples).
 const COEF_EVERY: usize = 16;
@@ -141,11 +145,13 @@ impl Dehiss {
             e += h * h;
         }
         let level = pow_to_db(e / buf.len() as f32);
-        let thr = self.floor_db + THRESHOLD_ABOVE_FLOOR_DB;
+        let d = level - self.floor_db;
         let gain_db = if self.max_cut_db <= 0.0 {
             0.0
         } else {
-            ((level - thr) * SLOPE).clamp(-self.max_cut_db, 0.0)
+            let cut = ((d - THRESHOLD_ABOVE_FLOOR_DB) * SLOPE).clamp(-self.max_cut_db, 0.0);
+            let (near, far) = FADE_BELOW_FLOOR_DB;
+            cut * ((d + far) / (far - near)).clamp(0.0, 1.0)
         };
         self.target = crate::db_to_lin(gain_db);
         if self.gain >= 1.0 && self.target >= 1.0 {
@@ -271,6 +277,24 @@ mod tests {
         let y = run(&mut d, &raw);
         let loss = hf_db(&y[960..]) - hf_db(&raw[960..]);
         assert!(loss > -0.5, "sibilant lost {loss:.1} dB");
+    }
+
+    /// After a denoiser has pushed loud noise far below the raw floor, the band holds voice:
+    /// leave it alone (cutting it made voices dull in cafés).
+    #[test]
+    fn leaves_denoised_highs_alone_under_loud_noise() {
+        let mut d = Dehiss::new(SPLIT_HZ, 15.0, FS);
+        let mut s = 7;
+        let loud = noise(&mut s, 48_000 * 2, 0.05);
+        let quiet: Vec<f32> = noise(&mut s, 48_000 * 2, 0.002);
+        let mut y = quiet.clone();
+        for (raw, b) in loud.chunks(480).zip(y.chunks_mut(480)) {
+            d.analyze_raw(raw);
+            d.process(b);
+        }
+        let n = 48_000;
+        let g = hf_db(&y[y.len() - n..]) - hf_db(&quiet[quiet.len() - n..]);
+        assert!(g > -0.5, "denoised highs cut by {g:.1} dB");
     }
 
     #[test]
