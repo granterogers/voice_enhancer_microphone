@@ -45,7 +45,7 @@ test.describe("simple view", () => {
       page.locator(".state .label"),
       page.getByRole("button", { name: /^Mute/ }),
       page.getByRole("meter", { name: "Your mic level" }),
-      page.getByRole("meter", { name: "Sent to calls level" }),
+      page.getByRole("meter", { name: "What others hear level" }),
     ])
       await expect(el).toBeInViewport({ ratio: 1 });
   });
@@ -66,35 +66,47 @@ test.describe("simple view", () => {
     );
   });
 
-  test("presets are a keyboard radio group; edits offer save-as", async ({ page }) => {
+  test("places are a keyboard radio group with explained choices", async ({ page }) => {
     await ready(page, "?state=open");
-    const quiet = page.getByRole("radio", { name: "Quiet room" });
+    const places = page.getByRole("radiogroup", { name: "Where are you?" });
+    const quiet = places.getByRole("radio", { name: "Quiet room" });
     await expect(quiet).toHaveAttribute("aria-checked", "true");
+    await expect(quiet).toHaveAccessibleDescription("Home or a quiet office");
     await quiet.focus();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("radio", { name: "Café" })).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByRole("radio", { name: "Café" })).toBeFocused();
+    const busy = places.getByRole("radio", { name: "Busy place" });
+    await expect(busy).toHaveAttribute("aria-checked", "true");
+    await expect(busy).toBeFocused();
+    await expect(page.getByRole("slider", { name: "Background noise removal" })).toBeVisible();
+    await expect(page.getByRole("slider", { name: "Voice warmth" })).toBeVisible();
+    // The main screen has only the two everyday sliders.
+    await expect(page.getByRole("slider")).toHaveCount(2);
+  });
 
-    const slider = page.getByRole("slider", { name: "Noise removal" });
-    await slider.focus();
-    await page.keyboard.press("ArrowLeft");
-    await page.getByRole("button", { name: "Save as new…" }).click();
-    const dlg = page.getByRole("dialog", { name: "Save preset" });
-    await expect(dlg).toBeVisible();
-    await axe(page, "save preset");
-    await dlg.getByLabel("Name").fill("Kitchen");
-    await dlg.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("radio", { name: "Kitchen" })).toHaveAttribute(
+  test("hear yourself works from the main screen", async ({ page }) => {
+    await ready(page, "?state=open");
+    const listen = page.getByRole("switch", { name: "Listen to my voice" });
+    await listen.click();
+    await expect(listen).toHaveAttribute("aria-checked", "true");
+    const when = page.getByRole("radiogroup", { name: "When to hear it" });
+    await expect(when.getByRole("radio", { name: "As I talk" })).toHaveAttribute(
       "aria-checked",
       "true",
     );
+    await when.getByRole("radio", { name: "3 s later" }).click();
+    await expect(when.getByRole("radio", { name: "3 s later" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await axe(page, "main screen, listening");
+    await page.screenshot({ path: `${SHOTS}/simple-listening.png`, fullPage: true });
   });
 
-  test("A/B compare toggles bypass", async ({ page }) => {
+  test("turning Resona off compares with the raw mic", async ({ page }) => {
     await ready(page);
-    const ab = page.getByRole("button", { name: "Compare with the raw mic" });
+    const ab = page.getByRole("switch", { name: "Turn Resona off to compare" });
     await ab.click();
-    await expect(ab).toHaveAttribute("aria-pressed", "true");
+    await expect(ab).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".state .label")).toHaveText("Bypassed");
   });
 
@@ -119,20 +131,38 @@ test.describe("simple view", () => {
   });
 });
 
-test.describe("advanced", () => {
+test.describe("expert", () => {
   test.use({ viewport: { width: 920, height: 760 } });
 
-  test("panel is accessible and edits apply", async ({ page }) => {
-    await ready(page, "?state=open&advanced=1");
+  test("settings turns on the expert panel; presets offer save-as", async ({ page }) => {
+    await ready(page, "?state=open");
+    await expect(page.getByRole("complementary", { name: "Advanced controls" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("switch", { name: "Show expert controls" }).click();
+    await page.keyboard.press("Escape");
     const panel = page.getByRole("complementary", { name: "Advanced controls" });
     await expect(panel).toBeVisible();
-    await axe(page, "advanced");
+    await axe(page, "expert");
     await page.screenshot({ path: `${SHOTS}/advanced.png` });
+
     const toggle = panel.getByRole("switch", { name: "High-pass filter" });
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await panel.getByLabel("Model").selectOption("rnnoise");
     await expect(page.getByRole("radio", { name: "Quiet room" })).toContainText("•");
+
+    // Every preset is a chip here, and an edited one can be saved.
+    await expect(page.getByRole("radio", { name: "Studio" })).toBeVisible();
+    await page.getByRole("button", { name: "Save as new…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Save preset" });
+    await expect(dlg).toBeVisible();
+    await axe(page, "save preset");
+    await dlg.getByLabel("Name").fill("Kitchen");
+    await dlg.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("radio", { name: "Kitchen" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 });
 
@@ -170,10 +200,10 @@ test.describe("dialogs", () => {
 
   test("hear yourself is accessible", async ({ page }) => {
     await ready(page);
-    await page.getByRole("button", { name: "Hear yourself" }).click();
+    await page.getByRole("button", { name: /Record a test/ }).click();
     await expect(page.getByRole("dialog", { name: "Hear yourself" })).toBeVisible();
     await axe(page, "hear yourself");
-    const mon = page.getByRole("switch", { name: "Live monitor" });
+    const mon = page.getByRole("dialog").getByRole("switch", { name: "Live monitor" });
     await mon.click();
     await expect(mon).toHaveAttribute("aria-checked", "true");
 

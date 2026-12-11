@@ -7,7 +7,15 @@
     rmsDb,
     peakDb,
     compact = false,
-  }: { label: string; rmsDb: number; peakDb: number; compact?: boolean } = $props();
+    numbers = true,
+  }: {
+    label: string;
+    rmsDb: number;
+    peakDb: number;
+    compact?: boolean;
+    /** Show the dBFS readout (expert); the bar alone is enough for everyone else. */
+    numbers?: boolean;
+  } = $props();
 
   // Peak hold: 1.2 s, then fall at 20 dB/s.
   let held = $state(-120);
@@ -29,7 +37,7 @@
 <div class="meter" class:compact>
   <div class="row">
     <span class="label">{label}</span>
-    <span class="value num">{fmtDb(rmsDb, 0, "dBFS")}</span>
+    {#if numbers}<span class="value num">{fmtDb(rmsDb, 0, "dBFS")}</span>{/if}
   </div>
   <div
     class="track"

@@ -112,7 +112,7 @@ impl Default for EngineParams {
         Self {
             input_trim_db: 0.0,
             hp_enabled: true,
-            hp_hz: 70.0,
+            hp_hz: 80.0,
             denoiser: DenoiserKind::Dfn3Ll,
             denoise_enabled: true,
             atten_limit_db: 35.0,

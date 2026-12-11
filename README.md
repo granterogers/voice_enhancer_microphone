@@ -9,9 +9,9 @@ Windows 11. It removes background noise with on-device AI, mutes you automatical
 talking, and gives your voice a broadcast polish — in about 32 ms, entirely on your PC.
 
 <p align="center">
-  <img src="site/public/screenshots/simple-open.png" width="300" alt="Resona's main window: a glowing teal orb labelled Live, a mute button, level meters and preset chips">
+  <img src="site/public/screenshots/simple-open.png" width="300" alt="Resona's main window: a glowing teal orb labelled Live, a mute button, two level bars and a Where are you? choice of Quiet room, Busy place, Laptop speakers or Headset">
   &nbsp;
-  <img src="site/public/screenshots/advanced.png" width="560" alt="Resona with the Advanced panel open, showing input, AI noise removal and voice gate controls">
+  <img src="site/public/screenshots/advanced.png" width="560" alt="Resona with expert controls on: a side panel with input, AI noise removal, de-hiss and voice gate controls">
 </p>
 
 ## What it does
@@ -127,7 +127,7 @@ cd app && npm ci && npx tauri build    # NSIS + MSI in app/src-tauri/target/rele
 ```
 
 UI development without audio hardware: `cd app && npm run dev` opens the UI with a simulated host
-(append `?state=muted`, `?onboarded=0`, `?advanced=1`, `?cable=0` to explore states).
+(append `?state=muted`, `?onboarded=0`, `?advanced=1` for expert controls, `?cable=0` to explore states).
 
 Offline tools: `cargo run --release -p resona-cli -- --help` (process WAV files, generate test
 fixtures, run the eval, benchmark, self-test).

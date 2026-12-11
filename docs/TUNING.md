@@ -23,11 +23,12 @@ Calibrate again when you move rooms or change microphones.
 | High-pass | 80 Hz, on | 100 Hz for laptop mics and Bluetooth (presets do this). |
 | AI noise removal | DFN3-LL, attenuation limit 35 dB | Lower the limit (20–25 dB) if your voice sounds thin or "underwater"; raise it (45–55 dB) for loud rooms. *Studio* uses full DFN3 (+20 ms latency). *Battery saver* uses RNNoise. |
 | Voice gate | open at floor + 10 dB or VAD ≥ 0.5; stay while VAD ≥ 0.35 | See below. |
-| Mud cut | −3 dB @ 300 Hz | Boxy cut (−2 dB @ 900 Hz) for small rooms (Café enables it). |
-| Warmth / Presence / Air | +2 dB @ 150 Hz / +3 dB @ 4 kHz / +2 dB @ 11 kHz | "Voice polish" scales all three. |
+| De-hiss | up to −15 dB above 4.5 kHz and 10 kHz | Turns the top down to the mic's own hiss floor between the louder parts of words; opens in 2 ms for "s" sounds. Deeper (20–25 dB) for very hissy mics; off if your voice sounds dull. |
+| Mud cut | −1 dB @ 350 Hz | Boxy cut (−2 dB @ 900 Hz) for small rooms (Café enables it). |
+| Warmth / Presence / Air | +4.5 dB @ 180 Hz / +2.4 dB @ 3 kHz / air off | "Voice warmth" moves warmth (1–6 dB), presence (1–3 dB) and saturation together. Air (+2 dB @ 11 kHz) is off by default because it mostly brightens hiss. |
 | De-esser | up to 6 dB | Off for Bluetooth (already band-limited). |
 | Compressor | −24 dB, 3:1, 8/80 ms, 6 dB knee | *Studio* 4:1 @ −26 dB for a broadcast sound; *Speaker mode* 2:1. |
-| Saturation | 15 % | Off for *Speaker mode* and *Battery saver*. |
+| Saturation | 24 % | Off for *Speaker mode* and *Battery saver*. |
 | Leveler | −18 dBFS RMS (K-weighted), ±6 dB, 2 s | Learns only while the gate is open. Café uses ±12 dB, because removing babble also takes energy out of your voice. |
 | Limiter | −1 dBFS true-peak, 1.5 ms look-ahead | |
 
@@ -35,7 +36,7 @@ Calibrate again when you move rooms or change microphones.
 
 | Parameter | Default | Effect |
 |---|---|---|
-| Open above noise floor | +10 dB | Lower if quiet speech is cut; raise if background noise opens the gate. "Mic sensitivity" in Simple view moves this together with the VAD thresholds. |
+| Open above noise floor | +10 dB | Lower if quiet speech is cut; raise if background noise opens the gate. Calibrate sets it for your room. |
 | Voice confidence to open / stay | 0.50 / 0.35 | Silero VAD probability. |
 | Ignore voices quieter than you by | 26 dB (Café 16, Co-working 18) | After Calibrate (or a few sentences of speech) the gate knows your level and ignores energy far below it. Smaller = rejects closer voices, but risks your own quiet words. 0 = off. |
 | Pre-roll (look-ahead) | 10 ms | Plus a raw-input onset detector that opens up to ~20 ms earlier for plosives. |
@@ -53,7 +54,8 @@ Calibrate again when you move rooms or change microphones.
 * **Gate opens for colleagues or café chatter.** Use the *Café* or *Co-working* preset; lower
   "Ignore voices quieter than you by" towards 14–16 dB; recalibrate *while speaking at your normal
   level*.
-* **Voice sounds processed.** Lower the attenuation limit to 25 dB and "Voice polish" to Subtle.
+* **Voice sounds processed.** Turn "Background noise removal" down (or the attenuation limit to 25 dB) and "Voice warmth" to Natural.
+* **Hiss under your voice.** Check De-hiss is on (expert controls); raise its depth to 20–25 dB; turn the input trim down if your mic's gain is maxed out (cheap mics hiss most at full gain).
 * **Echo complaints on laptop speakers.** Use *Speaker mode* (Resona suggests it when your mic isn't
   a headset).
 

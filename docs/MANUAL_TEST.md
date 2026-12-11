@@ -56,6 +56,8 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 |---|---|---|
 | 4.1 | Hear yourself → Record 10 s, then Play "With Resona" / "Without Resona" | Plays through speakers/headphones (never into the call); Without = raw mic, With = processed |
 | 4.2 | Close the panel, reopen | Recording gone (privacy); Listen as and delay remembered |
+| 4.2a | Main screen → Hear yourself → **Listen to my voice**, then "3 s later" | Say a sentence; you hear it 3 s later in headphones; switching back to "As I talk" is immediate |
+| 4.2b | Main screen, Background noise removal and Voice warmth sliders | Each change is audible in the monitor within a second; Warm/Rich sounds fuller without adding hiss |
 | 4.3 | Live monitor with headphones, delay **Live**, Listen as **Resona output** | You hear yourself almost at once (readout ≈ 40–70 ms); nothing extra in the call |
 | 4.4 | Delay **2 s**; say a sentence, stop, listen | The sentence plays back ~2 s later, intact; readout ≈ 2.05 s |
 | 4.5 | Listen as **On a call** (monitor and playback) | Slightly duller top end than Resona output (12 kHz codec band), otherwise clean; ~25 ms later |

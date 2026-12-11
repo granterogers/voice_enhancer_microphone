@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon, { type IconName } from "./Icon.svelte";
+
   let {
     label,
     value,
@@ -8,6 +10,7 @@
     display,
     hint,
     id,
+    icon,
     onchange,
   }: {
     label: string;
@@ -18,6 +21,7 @@
     display: string;
     hint?: string;
     id: string;
+    icon?: IconName;
     onchange: (v: number) => void;
   } = $props();
 
@@ -26,7 +30,9 @@
 
 <div class="slider">
   <div class="row">
-    <label for={id}>{label}</label>
+    <label for={id}
+      >{#if icon}<Icon name={icon} size={18} />{/if}{label}</label
+    >
     <output for={id} class="num">{display}</output>
   </div>
   <input
@@ -52,10 +58,16 @@
   .row {
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
   }
   label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     font-weight: 500;
+  }
+  label :global(svg) {
+    color: var(--live);
   }
   output {
     color: var(--text-2);

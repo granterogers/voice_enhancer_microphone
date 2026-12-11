@@ -57,6 +57,8 @@ export interface EngineParams {
   denoise_enabled: boolean;
   atten_limit_db: number;
   gate: GateParams;
+  dehiss_enabled: boolean;
+  dehiss_db: number;
   eq: EqParams;
   deesser_enabled: boolean;
   deesser_max_db: number;

@@ -74,6 +74,23 @@
         hint="How far noise may be pushed down. Lower sounds more natural."
         onchange={(v) => app.edit((x) => (x.atten_limit_db = v))}
       />
+      <Toggle
+        id="a-dehiss"
+        label="De-hiss while talking"
+        hint="Turns the top end down to the mic's hiss floor between the louder parts of words."
+        checked={p.dehiss_enabled}
+        onchange={(v) => app.edit((x) => (x.dehiss_enabled = v))}
+      />
+      <Slider
+        id="a-dehiss-db"
+        label="De-hiss depth"
+        min={0}
+        max={30}
+        step={1}
+        value={p.dehiss_db}
+        display={fmtDb(-p.dehiss_db, 0)}
+        onchange={(v) => app.edit((x) => (x.dehiss_db = v))}
+      />
     </Section>
 
     <Section title="Voice gate">
