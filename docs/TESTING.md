@@ -8,7 +8,7 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 | DSP units | Filters, compressor, de-esser, saturator, leveler, limiter, resampler, gate state machine, noise floor | `crates/resona-dsp` (`cargo test`) | Test (ubuntu, windows) |
 | Property tests | `proptest`: no NaN/Inf, bounded output, parameter sanitising, resampler round-trips | `crates/*/tests`, `#[cfg(test)]` | Test |
 | Engine integration | Full chain through the virtual backend: clock drift ±300 ppm, jitter, unplug/replug, format changes, model hot-swap | `crates/resona-engine` | Test |
-| Soak | 120 s per push / **2 h nightly** (simulated device time, real processing) with a counting allocator: **zero allocations on the audio thread** | `crates/resona-engine/tests/soak.rs` (`RESONA_SOAK_SECONDS`) | Test |
+| Soak | 120 s per push / **2 h nightly** (simulated device time, real processing) with a counting allocator: **zero allocations on the audio thread**, and heap growth < 32 MB, measured with the same preset settled before and after and every model loaded once beforehand (typically ~0.1 MB) | `crates/resona-engine/tests/soak.rs` (`RESONA_SOAK_SECONDS`) | Test |
 | Host | Settings/presets persistence, SSID parsing, hotkey validation, meter aggregation, record/monitor tap, demo audio session restart | `crates/resona-host` | Test |
 | WASAPI | Format conversion, app names, idle tracking (all OS); device enumeration + 5 s live run when hardware exists (SKIPs on CI runners without a mic/VB-CABLE) | `crates/resona-wasapi`, `resona-cli self-test --wasapi` | Test (windows) |
 | Eval | Quality, gate behaviour, loudness, latency, timing on generated fixtures — see below | `resona-cli eval` | Eval |

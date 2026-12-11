@@ -48,6 +48,25 @@ fn watch(on: bool) {
     WATCH.with(|w| w.set(on));
 }
 
+/// Switch to `p` and let the swap finish: the new neural stage installed (next block) and the old
+/// one freed (housekeeping). In Lockstep mode `set_params` builds the stage synchronously.
+fn settle(engine: &mut Engine, ctl: &Controller, p: EngineParams) {
+    ctl.set_params(p);
+    let x = [0.0f32; 480];
+    let mut y = [0.0f32; 480];
+    for _ in 0..50 {
+        engine.process_block(&x, &mut y);
+        ctl.housekeeping();
+    }
+    assert!(!ctl.is_rebuilding());
+}
+
+/// Heap in use once every swap has settled.
+fn live_bytes(ctl: &Controller) -> i64 {
+    ctl.housekeeping();
+    LIVE_BYTES.load(Ordering::Relaxed)
+}
+
 #[test]
 fn soak() {
     // Self-check: the counter must see an allocation made while watching.
@@ -77,6 +96,26 @@ fn soak() {
     };
     let (mut engine, ctl) = create(params, MlMode::Lockstep, true).unwrap();
     let ctl = Arc::new(ctl);
+
+    // Load every model once first: its first load leaves lasting state (tract's caches), which
+    // isn't a leak. The heap baseline is taken with the starting preset settled, and so is the
+    // final reading, so the two compare the same configuration whatever the fuzzer picked last.
+    let mut kinds = vec![DenoiserKind::Rnnoise, DenoiserKind::Off];
+    if have_dfn {
+        kinds.extend([DenoiserKind::Dfn3, DenoiserKind::Dfn3Ll]);
+    }
+    for kind in kinds {
+        settle(
+            &mut engine,
+            &ctl,
+            EngineParams {
+                denoiser: kind,
+                ..params
+            },
+        );
+    }
+    settle(&mut engine, &ctl, params);
+    let base_bytes = live_bytes(&ctl);
 
     // Device events every few minutes: unplug/replug and 48k → 16k (Bluetooth) → 44.1k changes.
     let mut events = Vec::new();
@@ -184,18 +223,14 @@ fn soak() {
         }
     };
     let mut sink = |_b: &[f32], _f: StreamFormat| {};
-    // Warm-up before the heap baseline: 20 s, or a quarter of a short run.
+    // Warm-up before watching the audio thread for allocations: 20 s, or a quarter of a short run.
     let warm_s = (secs / 4.0).min(20.0);
-    let mut warm_bytes: Option<i64> = None;
     let in_change = Cell::new(false);
     let st = sim_time.clone();
     let mut hooks = SimHooks {
         on_capture: Some(Box::new(|_ad: &mut StreamAdapter, now: f64| {
             st.store(now as u64, Ordering::Relaxed);
             if now > warm_s && !in_change.get() {
-                if warm_bytes.is_none() {
-                    warm_bytes = Some(LIVE_BYTES.load(Ordering::Relaxed));
-                }
                 watch(true);
             }
         })),
@@ -210,9 +245,9 @@ fn soak() {
     drop(hooks);
     done.store(true, Ordering::Release);
     let switches = fuzzer.join().unwrap();
-    ctl.housekeeping();
     let audio_allocs = AUDIO_ALLOCS.load(Ordering::Relaxed);
-    let growth = LIVE_BYTES.load(Ordering::Relaxed) - warm_bytes.unwrap_or(0);
+    settle(&mut engine, &ctl, params);
+    let growth = live_bytes(&ctl) - base_bytes;
     eprintln!(
         "soak: {secs} s simulated, {} blocks, {switches} preset switches, {} device events, \
          underruns {}, overruns {}, audio-thread allocations {audio_allocs}, heap growth {} KiB, late ML blocks {}",
@@ -229,10 +264,7 @@ fn soak() {
         "underruns {:?}",
         stats.adapter
     );
-    // Short runs still load each model for the first time after the warm-up: only judge leaks
-    // on runs long enough for that to be over.
-    if secs >= 60.0 {
-        assert!(growth < 32 * 1024 * 1024, "heap grew by {growth} bytes");
-    }
+    // Same configuration before and after, every model loaded beforehand: what's left is a leak.
+    assert!(growth < 32 * 1024 * 1024, "heap grew by {growth} bytes");
     assert!(switches > 0);
 }
