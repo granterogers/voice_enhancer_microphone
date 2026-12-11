@@ -141,7 +141,9 @@ proptest! {
 
 /// Seeds that once failed. 3162199749871641982 stacks +6 dB trim, +10 dB warmth and +10 dB mud
 /// with the limiter off, so the output sits on the safety clamp (see `max_second_diff`).
-const CLICK_REGRESSION_SEEDS: &[u64] = &[3162199749871641982];
+/// 1084068720132429 clicked at −24 dBFS when the de-hiss recomputed biquad shelf coefficients
+/// while its gain moved.
+const CLICK_REGRESSION_SEEDS: &[u64] = &[3162199749871641982, 1084068720132429];
 
 #[test]
 fn parameter_jumps_regressions() {

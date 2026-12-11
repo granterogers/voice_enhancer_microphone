@@ -83,7 +83,7 @@ export function simpleFromParams(p: EngineParams): SimpleControls {
   return {
     noise_removal: clamp((p.atten_limit_db - 10) / 50, 0, 1),
     sensitivity: clamp((20 - p.gate.open_margin_db) / 14, 0, 1),
-    richness: clamp(p.eq.presence_db / 6, 0, 1),
+    richness: clamp((p.eq.warmth_db - 1) / 5, 0, 1),
     loudness: clamp((p.leveler_target_db + 24) / 12, 0, 1),
   };
 }
@@ -99,10 +99,10 @@ export function applySimple(p: EngineParams, s: SimpleControls): EngineParams {
   n.gate.open_margin_db = 20 - 14 * se;
   n.gate.vad_open = 0.75 - 0.4 * se;
   n.gate.vad_stay = Math.max(n.gate.vad_open - 0.15, 0.1);
-  n.eq.warmth_db = 4 * ri;
-  n.eq.presence_db = 6 * ri;
-  n.eq.air_db = 4 * ri;
-  if (n.sat_enabled) n.sat_wet = 0.3 * ri;
+  // Richness is body and warmth with only a little presence: turning it up never adds hiss.
+  n.eq.warmth_db = 1 + 5 * ri;
+  n.eq.presence_db = 1 + 2 * ri;
+  if (n.sat_enabled) n.sat_wet = 0.1 + 0.2 * ri;
   n.leveler_target_db = -24 + 12 * lo;
   return n;
 }

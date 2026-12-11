@@ -101,7 +101,7 @@
   <section aria-labelledby="live-title">
     <h3 id="live-title">Live</h3>
     <Toggle
-      id="monitor"
+      id="dlg-monitor"
       label="Live monitor"
       hint="Hear yourself as you talk. Use headphones so the speakers don't feed back into the mic."
       checked={monitor}

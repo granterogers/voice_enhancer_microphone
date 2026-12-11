@@ -3,38 +3,40 @@
     "atten_limit_db": 35.0,
     "bypass_all": false,
     "comp": {
-      "attack_ms": 8.0,
+      "attack_ms": 10.0,
       "enabled": true,
       "knee_db": 6.0,
       "ratio": 3.0,
-      "release_ms": 80.0,
+      "release_ms": 100.0,
       "threshold_db": -24.0
     },
     "deesser_enabled": true,
     "deesser_max_db": 6.0,
+    "dehiss_db": 15.0,
+    "dehiss_enabled": true,
     "denoise_enabled": true,
     "denoiser": "dfn3_ll",
     "eq": {
       "air_db": 2.0,
-      "air_enabled": true,
+      "air_enabled": false,
       "air_hz": 11000.0,
       "boxy_db": -2.0,
       "boxy_enabled": false,
       "boxy_hz": 900.0,
       "boxy_q": 1.399999976158142,
-      "mud_db": -3.0,
+      "mud_db": -1.0,
       "mud_enabled": true,
-      "mud_hz": 300.0,
+      "mud_hz": 350.0,
       "mud_q": 1.0,
-      "presence_db": 3.0,
+      "presence_db": 2.4000000953674316,
       "presence_enabled": true,
-      "presence_hz": 4000.0,
-      "presence_q": 0.800000011920929,
-      "warmth_db": 2.0,
+      "presence_hz": 3000.0,
+      "presence_q": 0.8999999761581421,
+      "warmth_db": 4.5,
       "warmth_enabled": true,
-      "warmth_hz": 150.0
+      "warmth_hz": 180.0
     },
-    "exciter_db": -20.0,
+    "exciter_db": -100.0,
     "gate": {
       "attack_ms": 2.0,
       "comfort_noise": false,
@@ -58,7 +60,7 @@
     "limiter_ceiling_db": -1.0,
     "limiter_enabled": true,
     "sat_enabled": true,
-    "sat_wet": 0.15000000596046448
+    "sat_wet": 0.23999999463558197
   },
   "presets": [
     {
@@ -70,38 +72,40 @@
         "atten_limit_db": 35.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 3.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -24.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3_ll",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -125,7 +129,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": true,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -137,38 +141,40 @@
         "atten_limit_db": 50.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 3.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -24.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3_ll",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": true,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -192,7 +198,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": true,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -204,38 +210,40 @@
         "atten_limit_db": 40.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 3.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -24.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3_ll",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -259,7 +267,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": true,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -271,38 +279,40 @@
         "atten_limit_db": 35.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 2.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -20.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3_ll",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -326,7 +336,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": false,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -338,15 +348,17 @@
         "atten_limit_db": 35.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 3.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -24.0
         },
         "deesser_enabled": false,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3_ll",
         "eq": {
@@ -357,19 +369,19 @@
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
           "presence_db": 4.0,
           "presence_enabled": true,
           "presence_hz": 3000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -393,7 +405,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": true,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -405,38 +417,40 @@
         "atten_limit_db": 35.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 4.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -26.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "dfn3",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -460,7 +474,7 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": true,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     },
     {
@@ -472,38 +486,40 @@
         "atten_limit_db": 35.0,
         "bypass_all": false,
         "comp": {
-          "attack_ms": 8.0,
+          "attack_ms": 10.0,
           "enabled": true,
           "knee_db": 6.0,
           "ratio": 3.0,
-          "release_ms": 80.0,
+          "release_ms": 100.0,
           "threshold_db": -24.0
         },
         "deesser_enabled": true,
         "deesser_max_db": 6.0,
+        "dehiss_db": 15.0,
+        "dehiss_enabled": true,
         "denoise_enabled": true,
         "denoiser": "rnnoise",
         "eq": {
           "air_db": 2.0,
-          "air_enabled": true,
+          "air_enabled": false,
           "air_hz": 11000.0,
           "boxy_db": -2.0,
           "boxy_enabled": false,
           "boxy_hz": 900.0,
           "boxy_q": 1.399999976158142,
-          "mud_db": -3.0,
+          "mud_db": -1.0,
           "mud_enabled": true,
-          "mud_hz": 300.0,
+          "mud_hz": 350.0,
           "mud_q": 1.0,
-          "presence_db": 3.0,
+          "presence_db": 2.4000000953674316,
           "presence_enabled": true,
-          "presence_hz": 4000.0,
-          "presence_q": 0.800000011920929,
-          "warmth_db": 2.0,
+          "presence_hz": 3000.0,
+          "presence_q": 0.8999999761581421,
+          "warmth_db": 4.5,
           "warmth_enabled": true,
-          "warmth_hz": 150.0
+          "warmth_hz": 180.0
         },
-        "exciter_db": -20.0,
+        "exciter_db": -100.0,
         "gate": {
           "attack_ms": 2.0,
           "comfort_noise": false,
@@ -527,9 +543,9 @@
         "limiter_ceiling_db": -1.0,
         "limiter_enabled": true,
         "sat_enabled": false,
-        "sat_wet": 0.15000000596046448
+        "sat_wet": 0.23999999463558197
       }
     }
   ],
-  "version": "0.1.4"
+  "version": "1.0.0"
 }

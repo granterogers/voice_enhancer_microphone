@@ -76,7 +76,7 @@ describe("simple controls", () => {
     expect(JSON.stringify(P)).toBe(before);
     expect(p.atten_limit_db).toBe(60);
     expect(p.gate.open_margin_db).toBe(20);
-    expect(p.eq.presence_db).toBe(3);
+    expect(p.eq.presence_db).toBe(2);
     expect(p.gate.vad_stay).toBeLessThanOrEqual(p.gate.vad_open);
   });
 });

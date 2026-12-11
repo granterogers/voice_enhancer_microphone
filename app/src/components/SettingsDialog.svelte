@@ -155,6 +155,17 @@
   </section>
 
   <section>
+    <h3>Expert</h3>
+    <Toggle
+      id="set-expert"
+      label="Show expert controls"
+      hint="Every stage of the sound chain (filters, gate, compressor and more) in a side panel, plus all presets. Widen the window to see it."
+      checked={s.advanced}
+      onchange={(v) => app.saveSettings({ advanced: v })}
+    />
+  </section>
+
+  <section>
     <h3>About</h3>
     <p class="muted num">Resona {app.version}</p>
     <div class="row">

@@ -49,11 +49,13 @@ Meters use a three-stop gradient `--live → #B6F09C → --warn` with the top 3 
 
 * Main window 440 × 760 (Simple); Advanced opens a 480 px side panel (window 920 × 760).
 * 8 px grid; card radius 16; control radius 10; pill radius 999.
-* Simple view, top to bottom: header (wordmark · "Live in Teams" pill · settings), the orb with
-  the state label and hint, the mute button with A/B and "Hear yourself" beside it, input and
-  output meters side by side, preset chips, four plain-language sliders (Noise removal, Mic
-  sensitivity, Voice polish, Loudness), footer (mic → CABLE, latency, CPU). Orb, state, mute and
-  meters stay above the fold at 440 × 760; presets and sliders scroll.
+* Main screen, top to bottom: header (wordmark · "Live in Teams" pill · settings), the orb with
+  the state label and hint, the Mute button, "Your mic" and "What others hear" bars side by side,
+  then three cards: **Where are you?** (four icon cards), **Your voice** (two sliders with an icon
+  and a one-line explanation each) and **Hear yourself** (listen switch, delay, turn Resona off to
+  compare, a link to record and simulate a call). Footer: mic → your calls (CABLE Output). Orb,
+  state, mute and meters stay above the fold at 440 × 760; the cards scroll. Expert controls
+  (Settings) add the side panel, preset chips, dBFS readouts, latency and CPU.
 
 ## The orb
 

@@ -1,7 +1,8 @@
 //! The fixed DSP part of the signal chain (everything except the neural denoiser).
 //!
-//! Order (§3): trim + DC → high-pass → [denoiser, in `ml`] → gate → mud/boxy cut → warmth → presence
-//! → air → de-esser → compressor → saturation/exciter → leveler → true-peak limiter.
+//! Order (§3): trim + DC → high-pass → [denoiser, in `ml`] → gate → de-hiss → mud/boxy cut → warmth
+//! → presence → air → de-esser → compressor → saturation/exciter → leveler → true-peak limiter.
+//! De-hiss measures the hiss floor on the raw input (after the high-pass, before the denoiser).
 
 use crate::delay::DelayLine;
 use crate::params::EngineParams;
@@ -9,6 +10,7 @@ use resona_dsp::biquad::{BandKind, EqBand, Highpass3};
 use resona_dsp::compressor::{Compressor, CompressorParams};
 use resona_dsp::dc::{DcBlocker, Gain};
 use resona_dsp::deesser::DeEsser;
+use resona_dsp::dehiss::Dehiss;
 use resona_dsp::gate::Gate;
 use resona_dsp::leveler::Leveler;
 use resona_dsp::limiter::Limiter;
@@ -22,6 +24,8 @@ pub struct Chain {
     hp: Highpass3,
     hp_fade: BypassFade,
     pub gate: Gate,
+    pub dehiss: Dehiss,
+    dehiss_top: Dehiss,
     mud: EqBand,
     boxy: EqBand,
     warmth: EqBand,
@@ -54,6 +58,8 @@ impl Chain {
             hp: Highpass3::new(p.hp_hz, fs),
             hp_fade: BypassFade::new(p.hp_enabled, fs),
             gate: Gate::new(p.gate, fs),
+            dehiss: Dehiss::new(resona_dsp::dehiss::SPLIT_HZ, Self::dehiss_db(p), fs),
+            dehiss_top: Dehiss::new(resona_dsp::dehiss::TOP_SPLIT_HZ, Self::dehiss_db(p), fs),
             mud: EqBand::new(
                 BandKind::Peak,
                 e.mud_hz,
@@ -116,6 +122,14 @@ impl Chain {
         c
     }
 
+    fn dehiss_db(p: &EngineParams) -> f32 {
+        if p.dehiss_enabled {
+            p.dehiss_db
+        } else {
+            0.0
+        }
+    }
+
     fn comp_params(p: &EngineParams) -> CompressorParams {
         CompressorParams {
             threshold_db: p.comp.threshold_db,
@@ -146,6 +160,8 @@ impl Chain {
         self.hp.set_freq(p.hp_hz);
         self.hp_fade.set_enabled(p.hp_enabled);
         self.gate.set_params(p.gate);
+        self.dehiss.set_max_cut_db(Self::dehiss_db(p));
+        self.dehiss_top.set_max_cut_db(Self::dehiss_db(p));
         let e = &p.eq;
         self.mud.set(e.mud_hz, e.mud_q, e.mud_db);
         self.mud.set_enabled(e.mud_enabled);
@@ -182,6 +198,8 @@ impl Chain {
         Self::faded(&mut self.hp_fade, &mut self.dry, buf, |b| {
             self.hp.process(b)
         });
+        self.dehiss.analyze_raw(buf);
+        self.dehiss_top.analyze_raw(buf);
         level
     }
 
@@ -207,6 +225,8 @@ impl Chain {
     pub fn process_post(&mut self, buf: &mut [f32], vad: f32) {
         self.gate.set_vad(vad);
         self.gate.process(buf);
+        self.dehiss_top.process(buf);
+        self.dehiss.process(buf);
         self.mud.process(buf);
         self.boxy.process(buf);
         self.warmth.process(buf);

@@ -148,7 +148,7 @@ impl Coefs {
 }
 
 /// Transposed direct form II biquad.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Biquad {
     pub c: Coefs,
     z1: f32,

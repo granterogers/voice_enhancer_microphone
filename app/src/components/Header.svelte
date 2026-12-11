@@ -37,16 +37,6 @@
   <div class="actions">
     <button
       class="icon-btn"
-      class:active={app.settings.advanced}
-      aria-pressed={app.settings.advanced}
-      aria-label="Advanced controls"
-      title="Advanced controls"
-      onclick={() => app.saveSettings({ advanced: !app.settings.advanced })}
-    >
-      <Icon name="panel" />
-    </button>
-    <button
-      class="icon-btn"
       aria-label="Settings"
       title="Settings"
       onclick={() => (app.dialog = "settings")}
@@ -109,8 +99,5 @@
   .actions {
     display: flex;
     gap: 2px;
-  }
-  .icon-btn.active {
-    color: var(--live);
   }
 </style>
