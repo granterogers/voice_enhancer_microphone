@@ -203,6 +203,18 @@ test.describe("dialogs", () => {
   });
 });
 
+test("a silent mic is explained at the microphone step", async ({ page }) => {
+  await ready(page, "?onboarded=0&micsilent=1");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Pick your microphone" })).toBeVisible();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Your mic is sending pure silence");
+  await expect(alert.getByRole("button", { name: "Open microphone settings" })).toBeVisible();
+  await axe(page, "silent mic");
+  await page.screenshot({ path: `${SHOTS}/onboarding-mic-silent.png` });
+});
+
 test("onboarding walks through every step accessibly", async ({ page }) => {
   await ready(page, "?onboarded=0&cable=0");
   await axe(page, "onboarding 1");

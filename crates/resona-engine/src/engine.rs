@@ -584,6 +584,10 @@ impl Controller {
             .store(skip_speech, Ordering::Relaxed);
         self.shared.calib_request.store(true, Ordering::Release);
     }
+    /// A calibration was requested and the audio thread hasn't started it yet.
+    pub fn calibration_pending(&self) -> bool {
+        self.shared.calib_request.load(Ordering::Acquire)
+    }
     /// Take the meter stream (once).
     pub fn take_meters(&self) -> Option<rtrb::Consumer<MeterFrame>> {
         self.meters.lock().unwrap().take()

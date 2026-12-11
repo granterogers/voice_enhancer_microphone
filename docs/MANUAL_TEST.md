@@ -17,8 +17,9 @@ Use `Resona-Setup.exe` / `Resona.exe` from the release candidate (the CI artifac
 | 1.2 | First launch | Onboarding opens; orb animates; no console window |
 | 1.3 | Uninstall VB-CABLE, relaunch, go to step 2 of onboarding | "VB-CABLE isn't installed yet" + Download link opens vb-audio.com |
 | 1.4 | Reinstall VB-CABLE, relaunch | Step 2 shows "VB-CABLE found" |
-| 1.5 | Pick the headset mic, talk | "Your mic" meter moves |
-| 1.6 | Calibrate | "Stay quiet…" 3 s, "Now talk normally" 3 s, then room noise / your voice / suggested trim; Apply shows a toast |
+| 1.5 | Pick the headset mic, talk | "Your mic" meter moves — also after waiting 2 min on this step, and with VB-CABLE uninstalled |
+| 1.5a | Settings → Privacy & security → Microphone → turn off *Let desktop apps access your microphone*, return to step 3 | Within ~3 s: "Your mic is sending pure silence" and an *Open microphone settings* button that opens that page; turning access back on clears it |
+| 1.6 | Calibrate (also after 2 min with no call app open) | "Stay quiet…" 3 s, "Now talk normally" 3 s, then room noise / your voice / suggested trim; Apply shows a toast |
 | 1.7 | Finish | Main window; tray icon present |
 
 ## 2. In a call
@@ -36,7 +37,7 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 2.6 | Ctrl+Alt+B (compare) | Raw mic audible in the call; orb outline; press again to return |
 | 2.7 | Switch presets during speech | No clicks or dropouts; Studio shows "+20 ms" in the latency readout |
 | 2.8 | Footer latency | 35–55 ms total (engine 31.8 + device buffers) |
-| 2.9 | Leave the call, wait 60 s | Label "Standing by"; CPU drops (Task Manager) |
+| 2.9 | Leave the call, wait 60 s | Label "Standing by"; the meters keep moving while the window is open; close the window to the tray and CPU drops (Task Manager) |
 
 ## 3. Devices
 

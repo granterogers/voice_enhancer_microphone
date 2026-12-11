@@ -3,6 +3,7 @@
   import { fmtDb } from "../lib/format";
   import Dialog from "./Dialog.svelte";
   import Meter from "./Meter.svelte";
+  import MicProblem from "./MicProblem.svelte";
 
   let started = $state(false);
   const phase = $derived(app.status?.calibration ?? "idle");
@@ -50,6 +51,7 @@
     </dl>
   {/if}
   <Meter label="Your mic" rmsDb={app.meters.in_rms_db} peakDb={app.meters.in_peak_db} compact />
+  <MicProblem />
   {#snippet footer()}
     <button class="btn ghost" onclick={() => (app.dialog = null)}>Cancel</button>
     {#if phase === "done"}

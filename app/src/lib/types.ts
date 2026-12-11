@@ -155,6 +155,8 @@ export interface HostStatus {
   monitor_delay_ms: number;
   /** Roughly how long after you speak you hear it in the monitor. */
   monitor_latency_ms: number;
+  /** The mic has sent only digital silence for a few seconds (Windows privacy block, muted). */
+  mic_silent: boolean;
 }
 
 /** How "Hear yourself" sounds: Resona's own output, or a simulation of a caller's end. */

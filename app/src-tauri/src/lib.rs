@@ -201,7 +201,7 @@ fn set_bypass(app: AppHandle, state: State<'_, AppState>, bypass: bool) {
 
 #[tauri::command]
 fn start_calibration(state: State<'_, AppState>, skip_speech: bool) {
-    state.host.controller().start_calibration(skip_speech);
+    state.host.start_calibration(skip_speech);
 }
 
 #[tauri::command]
@@ -336,7 +336,8 @@ fn restart_for_update(app: AppHandle, state: State<'_, AppState>) -> R<()> {
 
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> R<()> {
-    if !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
+    let privacy = url == "ms-settings:privacy-microphone";
+    if !privacy && !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
         return Err("URL not allowed".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(e2s)
@@ -435,6 +436,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The main window is on screen (not hidden to the tray, not minimised).
+fn main_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+}
+
 /// Meters at ~30 Hz, status at 1 Hz, SSID every 5 s, params persisted every 2 s when changed,
 /// and (if enabled) an update check every few hours.
 fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
@@ -455,6 +462,7 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                 }
                 if last_status.elapsed() >= Duration::from_secs(1) {
                     last_status = Instant::now();
+                    state.host.set_ui_visible(main_visible(&app));
                     let _ = app.emit("status", state.host.status());
                 }
                 if last_ssid.elapsed() >= Duration::from_secs(5) {
