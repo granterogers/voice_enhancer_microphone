@@ -124,7 +124,7 @@ jobs:
         working-directory: app
         run: |
           npm ci --no-audit --no-fund
-          npx tauri build --bundles nsis
+          npx tauri build --bundles nsis --no-binary-patching # identical Resona.exe in both files (we don't use the Tauri updater plugin)
       - name: Standalone exe smoke test (--self-test)
         timeout-minutes: 15
         shell: pwsh

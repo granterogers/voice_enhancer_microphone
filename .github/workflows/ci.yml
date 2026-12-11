@@ -216,7 +216,7 @@ jobs:
         run: cargo test
       - name: Build Resona.exe and Resona-Setup.exe
         working-directory: app
-        run: npx tauri build --bundles nsis
+        run: npx tauri build --bundles nsis --no-binary-patching # identical Resona.exe in both files (we don't use the Tauri updater plugin)
       - name: Standalone exe smoke test (--self-test)
         timeout-minutes: 15
         shell: pwsh
