@@ -8,6 +8,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Tag
 )
 $ErrorActionPreference = "Stop"
+# Any uncaught error fails the step with a non-zero exit code, in Windows PowerShell 5.1 too.
+trap { Write-Host "FAILED: $_"; exit 1 }
 $new = $Tag.TrimStart("v")
 
 function Get-SelfTestVersion([string]$exe) {

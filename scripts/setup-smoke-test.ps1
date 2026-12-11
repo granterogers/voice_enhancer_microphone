@@ -10,6 +10,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Version
 )
 $ErrorActionPreference = "Stop"
+# Any uncaught error fails the step with a non-zero exit code, in Windows PowerShell 5.1 too.
+trap { Write-Host "FAILED: $_"; exit 1 }
 
 function Invoke-Bounded([string]$file, [string[]]$argList, [int]$timeoutSec, [string]$label, [hashtable]$extra = @{}) {
   Write-Host "[$(Get-Date -Format HH:mm:ss)] $label"

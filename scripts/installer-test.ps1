@@ -13,7 +13,10 @@ param(
     [switch]$Portable
 )
 $ErrorActionPreference = 'Stop'
+# Any uncaught error fails the step with a non-zero exit code, in Windows PowerShell 5.1 too.
+trap { Write-Host "FAILED: $_"; exit 1 }
 $ProgressPreference = 'SilentlyContinue'
+$passed = $false
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
 if ($PSVersionTable.PSVersion.Major -lt 6) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -50,6 +53,26 @@ $viaSetup = $hasSetup -and -not $Portable
 Write-Host ("Mode: " + $(if ($viaSetup) { 'Resona-Setup.exe (silent)' } else { 'portable Resona.exe' }))
 $expected = if ($viaSetup) { @('Resona.exe', 'uninstall.exe') } else { @('Resona.exe') }
 
+# Each installer run happens in a fresh PowerShell of the same edition, the way a user pastes the
+# one-liner into a new window (running it inside this script's scope would let its parameters
+# collide with ours). Any error, or a changed $ErrorActionPreference, fails the run.
+$psExe = (Get-Process -Id $PID).Path
+$scriptFile = Join-Path $env:RUNNER_TEMP "install-under-test-$([guid]::NewGuid().ToString('N').Substring(0, 8)).ps1"
+[IO.File]::WriteAllText($scriptFile, $text)
+$fetch = if ($Url) { "Invoke-RestMethod -UseBasicParsing -Uri '$Url'" } else { "Get-Content -Raw -LiteralPath '$scriptFile'" }
+# Windows PowerShell 5.1 may default to TLS 1.0, which GitHub refuses (users on 5.1 have the same
+# default; the installer itself sets TLS 1.2 for its own downloads, but not for fetching itself).
+$tls = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; "
+function Invoke-Installer([switch]$Uninstall) {
+    $run = if ($Uninstall) { "& ([scriptblock]::Create(($fetch))) -Uninstall" } else { "($fetch) | Invoke-Expression" }
+    $cmd = $tls + "`$ErrorActionPreference = 'Continue'; try { $run } catch { Write-Host `"INSTALLER ERROR: `$_`"; exit 1 }; " +
+        "if (-not `$?) { exit 1 }; if (`$ErrorActionPreference -ne 'Continue') { Write-Host 'installer changed the caller''s ErrorActionPreference'; exit 2 }; exit 0"
+    $out = & $psExe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $cmd 2>&1 | Out-String
+    Write-Host $out
+    if ($LASTEXITCODE -ne 0) { throw "installer run failed (exit code $LASTEXITCODE)" }
+    return $out
+}
+
 function Running { @(Get-Process -Name Resona -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe }) }
 function Sha([string]$p) { (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLowerInvariant() }
 
@@ -64,10 +87,7 @@ try {
     Write-Host "`n== 1. fresh install, no launch"
     $hadDesktop = Test-Path $desktopLnk
     $env:RESONA_NO_LAUNCH = '1'
-    $ErrorActionPreference = 'Continue'
-    $text | Invoke-Expression
-    if ($ErrorActionPreference -ne 'Continue') { throw 'installer changed the caller''s $ErrorActionPreference' }
-    $ErrorActionPreference = 'Stop'
+    $null = Invoke-Installer
     if ((Sha $exe) -ne $want) { throw 'installed exe has the wrong SHA-256' }
     $names = @(Get-ChildItem $dir | ForEach-Object { $_.Name } | Sort-Object)
     if (Compare-Object $names ($expected | Sort-Object)) { throw "install folder holds: $($names -join ', '); expected: $($expected -join ', ')" }
@@ -90,8 +110,7 @@ try {
 
     Write-Host "`n== 2. run again: already installed, and this time it starts Resona"
     Remove-Item Env:RESONA_NO_LAUNCH
-    $out = $text | Invoke-Expression 6>&1 | Out-String
-    Write-Host $out
+    $out = Invoke-Installer
     if ($out -notmatch 'already installed') { throw 'second run did not report "already installed"' }
     for ($i = 0; $i -lt 20 -and (Running).Count -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
     if ((Running).Count -eq 0) { throw 'Resona was not started' }
@@ -100,23 +119,28 @@ try {
     $pid0 = (Running)[0].Id
     Stop-Process -Id $pid0 -Force; Start-Sleep 1
     [IO.File]::WriteAllBytes($exe, [byte[]](1, 2, 3))
-    $text | Invoke-Expression
+    $null = Invoke-Installer
     if ((Sha $exe) -ne $want) { throw 'corrupt exe was not replaced' }
     for ($i = 0; $i -lt 20 -and (Running).Count -eq 0; $i++) { Start-Sleep -Milliseconds 500 }
     if ((Running).Count -eq 0) { throw 'Resona was not started after the repair' }
 
     Write-Host "`n== 4. uninstall while running, with start-with-Windows on"
     New-ItemProperty -Path $runKey -Name 'Resona' -Value "`"$exe`" --minimized" -Force | Out-Null
-    & ([scriptblock]::Create($text)) -Uninstall
+    $null = Invoke-Installer -Uninstall
     if ((Running).Count -ne 0) { throw 'Resona still running after uninstall' }
     if (Test-Path $exe) { throw 'Resona.exe still there' }
     if (Test-Path $lnk) { throw 'shortcut still there' }
     if (Test-Path $uninstKey) { throw 'Settings > Apps entry still there' }
     if ((Get-ItemProperty -Path $runKey).PSObject.Properties.Name -contains 'Resona') { throw 'start-with-Windows entry still there' }
     Write-Host "`nInstaller test passed."
+    $passed = $true
 }
 finally {
     Get-Process -Name Resona -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Remove-ItemProperty -Path $runKey -Name 'Resona' -ErrorAction SilentlyContinue
     foreach ($v in 'RESONA_DIR', 'RESONA_PORTABLE', 'RESONA_RELEASE_DIR', 'RESONA_NO_LAUNCH') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $scriptFile -ErrorAction SilentlyContinue
 }
+# Never let a run that stopped early look like a pass (Windows PowerShell can exit 0 after an error).
+if (-not $passed) { Write-Host 'Installer test did NOT pass.'; exit 1 }
+exit 0
