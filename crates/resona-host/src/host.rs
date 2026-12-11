@@ -798,6 +798,17 @@ mod tests {
             h.poll_meters();
             wait_for(|| h.poll_meters().is_some(), 1.0)
         };
+        // A block already in flight when idle switches on can still publish one frame.
+        let meters_stop = |h: &AudioHost| {
+            wait_for(
+                || {
+                    h.poll_meters();
+                    std::thread::sleep(Duration::from_millis(100));
+                    h.poll_meters().is_none()
+                },
+                3.0,
+            )
+        };
         assert!(meters_flow(&host));
         // The backend reports that nobody has read the mic for a while.
         host.no_listener.store(true, Ordering::Relaxed);
@@ -807,7 +818,7 @@ mod tests {
             "hidden + no listener → idle"
         );
         assert!(host.status().idle, "UI shows standby");
-        assert!(!meters_flow(&host), "idle engine publishes no meters");
+        assert!(meters_stop(&host), "idle engine publishes no meters");
 
         host.set_ui_visible(true);
         assert!(!host.controller().status().idle, "window open → awake");
