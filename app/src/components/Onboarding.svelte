@@ -111,7 +111,7 @@
   {:else}
     <h2 id="onb-h" tabindex="-1" bind:this={heading}>Choose Resona in your call app</h2>
     <p>In Teams, Zoom or Meet, set the <strong>microphone</strong> to:</p>
-    <div class="device">CABLE Output (VB-Audio Virtual Cable)</div>
+    <div class="device">{app.callMic} (VB-Audio Virtual Cable)</div>
     <ul class="tips">
       <li>
         <strong>Teams:</strong> Settings → Devices → Microphone. Set Noise suppression to

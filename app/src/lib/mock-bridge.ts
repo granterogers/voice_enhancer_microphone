@@ -13,6 +13,7 @@ import defaults from "./defaults.json";
 import { applySimple } from "./format";
 import type {
   CableProgress,
+  CableView,
   Endpoint,
   EngineParams,
   GateState,
@@ -43,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   listen_as: "direct",
   monitor_delay_ms: 0,
   suggest_speaker_mode: true,
+  tidy_cable: true,
 };
 
 const LONG =
@@ -123,6 +125,30 @@ export function createMockBridge(): Bridge {
   const calibUnheard = q.get("calibsilent") === "1";
   let cableMissing = q.get("cable") === "0";
   const cableCbs = new Set<(p: CableProgress) => void>();
+  // ?cabletidy=0: VB-CABLE still has its own names and renaming needs Windows' permission.
+  let cableTidy = q.get("cabletidy") !== "0";
+  let cableNeedsAdmin = !cableTidy;
+  let cableBusy = false;
+  const cableViewCbs = new Set<(v: CableView) => void>();
+  const cableView = (): CableView => ({
+    installed: !cableMissing,
+    tidy: !cableMissing && cableTidy,
+    needs_admin: !cableMissing && cableNeedsAdmin && !cableTidy,
+    busy: cableBusy,
+    mic_name: !cableMissing && cableTidy ? "Resona Microphone" : "CABLE Output",
+    error: null,
+  });
+  const pushCable = () => cableViewCbs.forEach((cb) => cb(cableView()));
+  const setCableTidy = async (on: boolean) => {
+    cableBusy = true;
+    pushCable();
+    await wait(600);
+    cableTidy = on;
+    cableNeedsAdmin = false;
+    cableBusy = false;
+    pushCable();
+    pushStatus();
+  };
   // ?cablefail=1: the download check fails (shows the fallback link).
   const cableFail = q.get("cablefail") === "1";
   const idle = q.get("idle") === "1";
@@ -161,7 +187,9 @@ export function createMockBridge(): Bridge {
     error: null,
     vb_cable_missing: cableMissing,
     capture_name: DEVICES.find((d) => d.id === settings.capture_id)?.name ?? DEVICES[0]!.name,
-    render_name: cableMissing ? "" : "CABLE Input (VB-Audio Virtual Cable)",
+    render_name: cableMissing
+      ? ""
+      : `${cableTidy ? "Resona Internal" : "CABLE Input"} (VB-Audio Virtual Cable)`,
     idle,
     live_in: idle ? [] : [{ pid: 4242, app: "Microsoft Teams", active: true }],
     cpu_load: params.denoiser === "dfn3" ? 0.31 : params.denoiser === "rnnoise" ? 0.03 : 0.24,
@@ -337,7 +365,9 @@ export function createMockBridge(): Bridge {
       settings.capture_id = id;
     },
     async saveSettings(s) {
+      const tidyChanged = s.tidy_cable !== settings.tidy_cable;
       settings = clone(s);
+      if (tidyChanged && !cableMissing) void setCableTidy(settings.tidy_cable);
       pushStatus();
       return clone(settings);
     },
@@ -393,12 +423,24 @@ export function createMockBridge(): Bridge {
       say("installer");
       await wait(900);
       cableMissing = false;
+      cableTidy = false;
       say("finished");
       pushStatus();
+      if (settings.tidy_cable) await setCableTidy(true);
     },
     onCable(cb): Unlisten {
       cableCbs.add(cb);
       return () => cableCbs.delete(cb);
+    },
+    async cableView() {
+      return cableView();
+    },
+    async tidyCableNow() {
+      await setCableTidy(true);
+    },
+    onCableView(cb): Unlisten {
+      cableViewCbs.add(cb);
+      return () => cableViewCbs.delete(cb);
     },
     async updateCheckState() {
       return { ...lastCheck };

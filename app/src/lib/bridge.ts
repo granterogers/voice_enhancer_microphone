@@ -4,6 +4,7 @@
 
 import type {
   CableProgress,
+  CableView,
   Endpoint,
   EngineParams,
   HostStatus,
@@ -49,6 +50,11 @@ export interface Bridge {
   /** Download VB-CABLE from vb-audio.com and open VB-Audio's setup (progress: onCable). */
   installVbCable(): Promise<void>;
   onCable(cb: (p: CableProgress) => void): Unlisten;
+  /** VB-CABLE's names as Windows has them now. */
+  cableView(): Promise<CableView>;
+  /** Rename VB-CABLE for Resona now (Windows may ask for permission). */
+  tidyCableNow(): Promise<void>;
+  onCableView(cb: (v: CableView) => void): Unlisten;
   /** Check GitHub for a newer release now (and install it in the background if found). */
   checkUpdatesNow(): Promise<void>;
   onUpdateCheck(cb: (c: UpdateCheck) => void): Unlisten;

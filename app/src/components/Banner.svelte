@@ -42,6 +42,21 @@
     <Icon name="alert" />
     <div>{app.status.error}</div>
   </div>
+{:else if app.cableView?.needs_admin && app.settings.tidy_cable}
+  <div class="banner info" role="status">
+    <Icon name="mic" />
+    <div>
+      Show VB-CABLE as <strong>Resona Microphone</strong> in call apps, and switch off its unused
+      16-channel speaker? Windows asks for permission once.
+      <button class="link" disabled={app.cableView.busy} onclick={() => app.tidyCable()}
+        >Rename it</button
+      >
+      ·
+      <button class="link" onclick={() => app.saveSettings({ tidy_cable: false })}
+        >Keep VB-CABLE's names</button
+      >
+    </div>
+  </div>
 {:else if app.update?.ready}
   <div class="banner info" role="status">
     <Icon name="download" />

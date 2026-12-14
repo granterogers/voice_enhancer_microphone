@@ -345,3 +345,53 @@ test("a failed VB-CABLE download offers the download page", async ({ page }) => 
   await expect(banner.getByRole("button", { name: "Download page" })).toBeVisible();
   await expect(banner.getByRole("button", { name: "Try again" })).toBeEnabled();
 });
+
+test("VB-CABLE shows as “Resona Microphone” once renamed", async ({ page }) => {
+  // VB-CABLE still has its own names and Windows wants permission to rename it.
+  await ready(page, "?cabletidy=0");
+  const footer = page.locator("footer");
+  await expect(footer).toContainText("your calls (CABLE Output)");
+  const offer = page.getByRole("status").filter({ hasText: "Show VB-CABLE as Resona Microphone" });
+  await expect(offer).toBeVisible();
+  await axe(page, "cable rename offer");
+  await page.screenshot({ path: `${SHOTS}/cable-rename-offer.png` });
+  await offer.getByRole("button", { name: "Rename it" }).click();
+  await expect(offer).toBeHidden();
+  await expect(footer).toContainText("your calls (Resona Microphone)");
+
+  // Settings can give VB-CABLE its own names back, and rename it again.
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dlg = page.getByRole("dialog", { name: "Settings" });
+  const toggle = dlg.getByRole("switch", { name: "Call apps show “Resona Microphone”" });
+  await expect(toggle).toBeChecked();
+  await expect(dlg.getByText(/pick “Resona Microphone” there once/)).toBeVisible();
+  await axe(page, "settings cable");
+  await toggle.click();
+  await expect(dlg.getByText(/VB-CABLE keeps its own names/)).toBeVisible();
+  await expect(footer).toContainText("your calls (CABLE Output)");
+  await toggle.click();
+  await expect(dlg.getByText(/pick “Resona Microphone” there once/)).toBeVisible();
+});
+
+test("“Keep VB-CABLE's names” dismisses the rename offer for good", async ({ page }) => {
+  await ready(page, "?cabletidy=0");
+  const offer = page.getByRole("status").filter({ hasText: "Show VB-CABLE as Resona Microphone" });
+  await offer.getByRole("button", { name: "Keep VB-CABLE's names" }).click();
+  await expect(offer).toBeHidden();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(
+    page.getByRole("switch", { name: "Call apps show “Resona Microphone”" }),
+  ).not.toBeChecked();
+});
+
+test("installing VB-CABLE names it “Resona Microphone” for the call apps", async ({ page }) => {
+  await page.goto("/?onboarded=0&cable=0");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await page.getByRole("button", { name: "Install VB-CABLE" }).click();
+  await expect(page.getByText("VB-CABLE found")).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Resona Microphone (VB-Audio Virtual Cable)")).toBeVisible({
+    timeout: 12000,
+  });
+});
