@@ -18,7 +18,9 @@ mod sessions;
 mod stream;
 mod thread;
 
-pub use cable::{cable_state, restore_vb_cable, tidy_vb_cable, CableState, TidyOutcome};
+pub use cable::{
+    cable_report, cable_state, restore_vb_cable, tidy_vb_cable, CableState, TidyOutcome,
+};
 pub use devices::{capture_endpoints, render_endpoints, vb_cable_render};
 pub use player::run_player;
 pub use policy::{

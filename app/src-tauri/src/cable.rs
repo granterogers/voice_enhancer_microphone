@@ -154,6 +154,9 @@ pub fn cli(args: &[String]) -> i32 {
         "status" => {
             let s = cable::state();
             println!("installed: {}, tidy: {}", s.installed, s.tidy);
+            for line in cable::report() {
+                println!("{line}");
+            }
             return cable::exit::DONE;
         }
         _ => return cable::exit::FAILED,

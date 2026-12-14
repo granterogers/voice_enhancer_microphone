@@ -46,6 +46,8 @@ struct CableEndpoint {
     id: String,
     role: Role,
     desc: String,
+    /// The full name apps show ("Resona Microphone (VB-Audio Virtual Cable)").
+    full: String,
     enabled: bool,
 }
 
@@ -125,6 +127,7 @@ fn cable_endpoints() -> anyhow::Result<Vec<CableEndpoint>> {
         v.push(CableEndpoint {
             id: device_id(&d)?,
             role,
+            full: string_prop(&d, &PKEY_Device_FriendlyName).unwrap_or_default(),
             desc,
             enabled: state == DEVICE_STATE_ACTIVE,
         });
@@ -153,6 +156,28 @@ fn state_of(eps: &[CableEndpoint]) -> CableState {
 pub fn cable_state() -> anyhow::Result<CableState> {
     let _com = ComGuard::mta()?;
     Ok(state_of(&cable_endpoints()?))
+}
+
+/// One line per VB-CABLE endpoint, as apps see it through Windows' audio API:
+/// `<microphone|playback>\t<name>\t<full name>\t<on|off>`.
+pub fn cable_report() -> anyhow::Result<Vec<String>> {
+    let _com = ComGuard::mta()?;
+    Ok(cable_endpoints()?
+        .iter()
+        .map(|e| {
+            format!(
+                "{}\t{}\t{}\t{}",
+                if e.role == Role::Mic {
+                    "microphone"
+                } else {
+                    "playback"
+                },
+                e.desc,
+                e.full,
+                if e.enabled { "on" } else { "off" }
+            )
+        })
+        .collect())
 }
 
 fn mm_enumerator() -> windows_core::Result<IMMDeviceEnumerator> {
@@ -271,6 +296,7 @@ mod tests {
             id: desc.into(),
             role,
             desc: desc.into(),
+            full: String::new(),
             enabled,
         }
     }

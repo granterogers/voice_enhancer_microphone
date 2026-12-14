@@ -467,6 +467,9 @@ fn cable(action: &str) -> anyhow::Result<i32> {
         "VB-CABLE installed: {}, named for Resona: {}",
         s.installed, s.tidy
     );
+    for line in win::cable_report()? {
+        println!("  {line}");
+    }
     Ok(match outcome {
         None | Some(TidyOutcome::Done) => 0,
         Some(TidyOutcome::NotInstalled) => {

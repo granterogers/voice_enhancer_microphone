@@ -73,6 +73,10 @@ mod imp {
         }
     }
 
+    pub fn report() -> Vec<String> {
+        win::cable_report().unwrap_or_else(|e| vec![format!("error: {e:#}")])
+    }
+
     pub fn set_tidy(on: bool) -> anyhow::Result<Outcome> {
         Ok(map(if on {
             win::tidy_vb_cable()?
@@ -90,6 +94,10 @@ mod imp {
         CableState::default()
     }
 
+    pub fn report() -> Vec<String> {
+        Vec::new()
+    }
+
     pub fn set_tidy(_on: bool) -> anyhow::Result<Outcome> {
         Ok(Outcome::NotInstalled)
     }
@@ -98,6 +106,12 @@ mod imp {
 /// Is VB-CABLE installed, and named for Resona?
 pub fn state() -> CableState {
     imp::state()
+}
+
+/// VB-CABLE's endpoints as apps see them (`microphone|playback`, name, full name, `on|off`,
+/// tab-separated), for `--cable status`.
+pub fn report() -> Vec<String> {
+    imp::report()
 }
 
 /// `true`: rename for Resona and turn the 16-channel device off. `false`: VB-CABLE's own names

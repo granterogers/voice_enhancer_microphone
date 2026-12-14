@@ -1,6 +1,7 @@
 # Real-driver check of Resona's VB-CABLE tidy-up on a Windows runner: installs VB-CABLE from
 # VB-Audio's pack (the same URL and pinned SHA-256 as the app's one-click install), then checks —
-# in the registry Windows keeps for audio devices, not through Resona's own code — that
+# through Windows' audio API, as call apps see the devices, with the registry and Device Manager
+# views printed alongside — that
 # `Resona.exe --cable tidy` renames the microphone to "Resona Microphone" and the playback side to
 # "Resona Internal" and turns "CABLE In 16ch" off, that `--cable restore` undoes it, that the
 # app tidies by itself at start-up, and that uninstalling Resona puts VB-CABLE's names back.
@@ -31,32 +32,46 @@ function Wait-Until([scriptblock]$cond, [int]$seconds, [string]$what) {
   throw "timed out waiting for: $what"
 }
 
-# VB-CABLE's endpoints as Windows stores them: name (PKEY_Device_DeviceDesc), driver name
-# (PKEY_DeviceInterface_FriendlyName) and state (1 on, 2 off, 4 not present, 8 unplugged).
-function Get-CableEndpoints {
+# VB-CABLE's endpoints as apps see them through Windows' audio API (what `Resona.exe --cable
+# status` prints: kind, name, full name, on/off).
+function Get-AppView {
+  $out = Join-Path $env:RUNNER_TEMP "vbc-status.txt"
+  Remove-Item $out -ErrorAction SilentlyContinue
+  $p = Start-Process -FilePath $Exe -ArgumentList "--cable", "status" -PassThru -NoNewWindow -RedirectStandardOutput $out
+  $null = $p.Handle
+  if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force; throw "--cable status hung" }
+  foreach ($line in @(Get-Content $out -ErrorAction SilentlyContinue)) {
+    $f = $line -split "`t"
+    if ($f.Count -eq 4) { [pscustomobject]@{ Kind = $f[0]; Name = $f[1]; Full = $f[2]; On = ($f[3] -eq "on") } }
+  }
+}
+# The same endpoints in the registry Windows keeps for them (raw name values and state; state
+# 1 = on, 2 = off, 0x10000001 = on but hidden, i.e. turned off in the Sound control panel).
+function Show-Registry {
   foreach ($flow in "Render", "Capture") {
     $root = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\$flow"
     if (-not (Test-Path $root)) { continue }
     foreach ($k in Get-ChildItem $root) {
-      $props = Get-ItemProperty (Join-Path $k.PSPath "Properties") -ErrorAction SilentlyContinue
+      $props = Get-Item (Join-Path $k.PSPath "Properties") -ErrorAction SilentlyContinue
       if (-not $props) { continue }
-      # The registry copy doesn't hold the driver name, so go by VB-CABLE's and Resona's names
-      # (no other device on a runner is called that).
-      $name = $props.'{a45c254e-df1c-4efd-8020-67d146a850e0},2'
-      if ($name -notmatch '^(CABLE (Output|Input|In 16 ?ch)|Resona (Microphone|Internal))$') { continue }
-      [pscustomobject]@{
-        Flow  = $flow
-        Name  = $name
-        State = (Get-ItemProperty $k.PSPath).DeviceState
+      $vals = foreach ($n in $props.GetValueNames()) {
+        if ($n -notlike "{a45c254e-df1c-4efd-8020-67d146a850e0},*" -and $n -notlike "{b3f8fa53-0004-438e-9003-51a46e139bfc},*") { continue }
+        $v = $props.GetValue($n)
+        if ($v -is [byte[]]) { $v = "bytes " + (($v | Select-Object -First 48 | ForEach-Object { $_.ToString("x2") }) -join "") }
+        "$n=$($props.GetValueKind($n)):$v"
       }
+      $text = $vals -join " ; "
+      if ($text -notmatch "CABLE|Resona|VB-Audio") { continue }
+      Write-Host ("  registry {0} state 0x{1:x}: {2}" -f $flow, (Get-ItemProperty $k.PSPath).DeviceState, $text)
     }
   }
 }
 function Show-Cable([string]$when) {
   Write-Host "VB-CABLE devices $($when):"
-  Get-CableEndpoints | ForEach-Object { Write-Host ("  {0,-8} {1,-20} state {2}" -f $_.Flow, $_.Name, $_.State) }
+  Get-AppView | ForEach-Object { Write-Host ("  {0,-10} {1,-18} {2,-45} {3}" -f $_.Kind, $_.Name, $_.Full, $(if ($_.On) { "on" } else { "off" })) }
   Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Where-Object FriendlyName -like "*VB-Audio*" |
-    ForEach-Object { Write-Host "  as apps list it: $($_.FriendlyName) | $($_.Status)" }
+    ForEach-Object { Write-Host "  device manager: $($_.FriendlyName) | $($_.Status)" }
+  Show-Registry
 }
 function Show-Diagnostics {
   Write-Host "Audio services:"
@@ -64,35 +79,19 @@ function Show-Diagnostics {
   Write-Host "VB-Audio devices (PnP):"
   Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { "$($_.FriendlyName) $($_.InstanceId)" -match "VB-?Audio|CABLE" } |
     ForEach-Object { Write-Host "  $($_.Class) | $($_.FriendlyName) | $($_.Status) | $($_.InstanceId)" }
-  Write-Host "Driver store:"
-  pnputil /enum-drivers | Select-String -Context 0, 6 "vbMmeCable|vbaudio" | ForEach-Object { Write-Host "  $_" }
-  Write-Host "Audio endpoints (PnP):"
-  Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue |
-    ForEach-Object { Write-Host "  $($_.FriendlyName) | $($_.Status)" }
-  Write-Host "All audio endpoints in the registry:"
-  foreach ($flow in "Render", "Capture") {
-    $root = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\$flow"
-    if (-not (Test-Path $root)) { Write-Host "  (no $flow key)"; continue }
-    foreach ($k in Get-ChildItem $root) {
-      $props = Get-ItemProperty (Join-Path $k.PSPath "Properties") -ErrorAction SilentlyContinue
-      Write-Host ("  {0} state {1}: {2} / {3}" -f $flow, (Get-ItemProperty $k.PSPath).DeviceState,
-        $props.'{a45c254e-df1c-4efd-8020-67d146a850e0},2', $props.'{026e516e-b814-414b-83cd-856d6fef4822},2')
-    }
-  }
-}
-function Find-Endpoint([string]$flow, [string]$name) {
-  @(Get-CableEndpoints | Where-Object { $_.Flow -eq $flow -and $_.Name -like $name -and $_.State -in 1, 2 })
+  Show-Cable "(diagnostics)"
 }
 function Test-Tidy {
-  (Find-Endpoint Capture "Resona Microphone" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "Resona Internal" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "CABLE In 16*" | Where-Object State -eq 1).Count -eq 0 -and
-  (Find-Endpoint Capture "CABLE Output").Count -eq 0
+  $v = @(Get-AppView)
+  @($v | Where-Object { $_.Kind -eq "microphone" -and $_.Name -eq "Resona Microphone" -and $_.Full -like "Resona Microphone (*" -and $_.On }).Count -eq 1 -and
+  @($v | Where-Object { $_.Kind -eq "playback" -and $_.Name -eq "Resona Internal" -and $_.Full -like "Resona Internal (*" -and $_.On }).Count -eq 1 -and
+  @($v | Where-Object { $_.Name -like "CABLE*" -and $_.On }).Count -eq 0
 }
 function Test-Original {
-  (Find-Endpoint Capture "CABLE Output" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "CABLE Input" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "CABLE In 16*" | Where-Object State -eq 1).Count -eq 1
+  $v = @(Get-AppView)
+  @($v | Where-Object { $_.Kind -eq "microphone" -and $_.Name -eq "CABLE Output" -and $_.Full -like "CABLE Output (*" -and $_.On }).Count -eq 1 -and
+  @($v | Where-Object { $_.Kind -eq "playback" -and $_.Name -eq "CABLE Input" -and $_.On }).Count -eq 1 -and
+  @($v | Where-Object { $_.Kind -eq "playback" -and $_.Name -like "CABLE In 16*" -and $_.On }).Count -eq 1
 }
 function Invoke-Cable([string]$exe, [string]$action) {
   $code = Invoke-Bounded $exe @("--cable", $action) 60 "Resona.exe --cable $action"
