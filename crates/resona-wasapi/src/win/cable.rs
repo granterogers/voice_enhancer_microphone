@@ -1,6 +1,6 @@
 //! Tidy VB-CABLE so it looks like part of Resona: its microphone ("CABLE Output") is renamed
 //! "Resona Microphone", its playback side ("CABLE Input", which Resona sends the cleaned voice
-//! to) "Resona Internal", and the extra "CABLE In 16 Ch" playback device it adds since 2024 is
+//! to) "Resona Internal", and the extra "CABLE In 16ch" playback device it adds since 2024 is
 //! turned off. Windows shows the driver's name in brackets after the device name ("Resona
 //! Microphone (VB-Audio Virtual Cable)"); that part can't be changed without our own driver.
 //!
@@ -107,7 +107,10 @@ fn cable_endpoints() -> anyhow::Result<Vec<CableEndpoint>> {
     let mut v = Vec::new();
     for i in 0..n {
         let d = unsafe { coll.Item(i)? };
-        let adapter = string_prop(&d, &PKEY_DeviceInterface_FriendlyName).unwrap_or_default();
+        // The driver's name, or failing that the full name "Name (driver)".
+        let adapter = string_prop(&d, &PKEY_DeviceInterface_FriendlyName)
+            .or_else(|| string_prop(&d, &PKEY_Device_FriendlyName))
+            .unwrap_or_default();
         if !adapter.to_ascii_lowercase().contains(ADAPTER) {
             continue;
         }
@@ -279,6 +282,8 @@ mod tests {
         assert_eq!(role_of(eRender, "CABLE Input"), Some(Role::Link));
         assert_eq!(role_of(eRender, "Resona Internal"), Some(Role::Link));
         assert_eq!(role_of(eRender, "CABLE In 16 Ch"), Some(Role::Extra));
+        // What Windows actually shows (the .inf says "16 Ch").
+        assert_eq!(role_of(eRender, "CABLE In 16ch"), Some(Role::Extra));
         assert_eq!(role_of(eRender, "CABLE Output"), None);
         assert_eq!(role_of(eCapture, "Microphone"), None);
     }

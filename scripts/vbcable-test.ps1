@@ -2,7 +2,7 @@
 # VB-Audio's pack (the same URL and pinned SHA-256 as the app's one-click install), then checks —
 # in the registry Windows keeps for audio devices, not through Resona's own code — that
 # `Resona.exe --cable tidy` renames the microphone to "Resona Microphone" and the playback side to
-# "Resona Internal" and turns "CABLE In 16 Ch" off, that `--cable restore` undoes it, that the
+# "Resona Internal" and turns "CABLE In 16ch" off, that `--cable restore` undoes it, that the
 # app tidies by itself at start-up, and that uninstalling Resona puts VB-CABLE's names back.
 #   ./scripts/vbcable-test.ps1 -Exe <Resona.exe> -Setup <Resona-Setup.exe>
 param(
@@ -40,11 +40,13 @@ function Get-CableEndpoints {
     foreach ($k in Get-ChildItem $root) {
       $props = Get-ItemProperty (Join-Path $k.PSPath "Properties") -ErrorAction SilentlyContinue
       if (-not $props) { continue }
-      $adapter = $props.'{026e516e-b814-414b-83cd-856d6fef4822},2'
-      if ($adapter -notlike "*VB-Audio Virtual Cable*") { continue }
+      # The registry copy doesn't hold the driver name, so go by VB-CABLE's and Resona's names
+      # (no other device on a runner is called that).
+      $name = $props.'{a45c254e-df1c-4efd-8020-67d146a850e0},2'
+      if ($name -notmatch '^(CABLE (Output|Input|In 16 ?ch)|Resona (Microphone|Internal))$') { continue }
       [pscustomobject]@{
         Flow  = $flow
-        Name  = $props.'{a45c254e-df1c-4efd-8020-67d146a850e0},2'
+        Name  = $name
         State = (Get-ItemProperty $k.PSPath).DeviceState
       }
     }
@@ -53,6 +55,8 @@ function Get-CableEndpoints {
 function Show-Cable([string]$when) {
   Write-Host "VB-CABLE devices $($when):"
   Get-CableEndpoints | ForEach-Object { Write-Host ("  {0,-8} {1,-20} state {2}" -f $_.Flow, $_.Name, $_.State) }
+  Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Where-Object FriendlyName -like "*VB-Audio*" |
+    ForEach-Object { Write-Host "  as apps list it: $($_.FriendlyName) | $($_.Status)" }
 }
 function Show-Diagnostics {
   Write-Host "Audio services:"
@@ -62,6 +66,9 @@ function Show-Diagnostics {
     ForEach-Object { Write-Host "  $($_.Class) | $($_.FriendlyName) | $($_.Status) | $($_.InstanceId)" }
   Write-Host "Driver store:"
   pnputil /enum-drivers | Select-String -Context 0, 6 "vbMmeCable|vbaudio" | ForEach-Object { Write-Host "  $_" }
+  Write-Host "Audio endpoints (PnP):"
+  Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue |
+    ForEach-Object { Write-Host "  $($_.FriendlyName) | $($_.Status)" }
   Write-Host "All audio endpoints in the registry:"
   foreach ($flow in "Render", "Capture") {
     $root = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\$flow"
@@ -74,18 +81,18 @@ function Show-Diagnostics {
   }
 }
 function Find-Endpoint([string]$flow, [string]$name) {
-  @(Get-CableEndpoints | Where-Object { $_.Flow -eq $flow -and $_.Name -eq $name -and $_.State -in 1, 2 })
+  @(Get-CableEndpoints | Where-Object { $_.Flow -eq $flow -and $_.Name -like $name -and $_.State -in 1, 2 })
 }
 function Test-Tidy {
   (Find-Endpoint Capture "Resona Microphone" | Where-Object State -eq 1).Count -eq 1 -and
   (Find-Endpoint Render "Resona Internal" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "CABLE In 16 Ch" | Where-Object State -eq 1).Count -eq 0 -and
+  (Find-Endpoint Render "CABLE In 16*" | Where-Object State -eq 1).Count -eq 0 -and
   (Find-Endpoint Capture "CABLE Output").Count -eq 0
 }
 function Test-Original {
   (Find-Endpoint Capture "CABLE Output" | Where-Object State -eq 1).Count -eq 1 -and
   (Find-Endpoint Render "CABLE Input" | Where-Object State -eq 1).Count -eq 1 -and
-  (Find-Endpoint Render "CABLE In 16 Ch" | Where-Object State -eq 1).Count -eq 1
+  (Find-Endpoint Render "CABLE In 16*" | Where-Object State -eq 1).Count -eq 1
 }
 function Invoke-Cable([string]$exe, [string]$action) {
   $code = Invoke-Bounded $exe @("--cable", $action) 60 "Resona.exe --cable $action"
@@ -113,50 +120,10 @@ $null = $p.Handle
 if (-not $p.WaitForExit(180000)) { Stop-Process -Id $p.Id -Force; throw "VB-CABLE setup didn't finish" }
 Write-Host "VB-CABLE setup exited with $($p.ExitCode) after $([int]$sw.Elapsed.TotalSeconds) s"
 try {
-  Wait-Until { Test-Original } 30 "VB-CABLE's three devices to appear"
+  Wait-Until { Test-Original } 90 "VB-CABLE's three devices to appear"
 } catch {
-  # The setup's silent switches aren't documented: install the driver package directly the way
-  # Microsoft's devcon does (a root device with VB-CABLE's hardware ID, then its .inf).
-  Write-Host "No VB-CABLE devices after the setup; installing its driver package directly"
   Show-Diagnostics
-  Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class DevInst {
-  [StructLayout(LayoutKind.Sequential)]
-  public struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public int DevInst; public IntPtr Reserved; }
-  [DllImport("setupapi.dll", SetLastError = true)]
-  static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid cls, IntPtr hwnd);
-  [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  static extern bool SetupDiCreateDeviceInfoW(IntPtr set, string name, ref Guid cls, string desc, IntPtr hwnd, int flags, ref SP_DEVINFO_DATA data);
-  [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr set, ref SP_DEVINFO_DATA data, int prop, byte[] buf, int size);
-  [DllImport("setupapi.dll", SetLastError = true)]
-  static extern bool SetupDiCallClassInstaller(int fn, IntPtr set, ref SP_DEVINFO_DATA data);
-  [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwnd, string hwid, string inf, int flags, out bool reboot);
-  public static string Install(string inf, string hwid) {
-    Guid media = new Guid("4d36e96c-e325-11ce-bfc1-08002be10318");
-    IntPtr set = SetupDiCreateDeviceInfoList(ref media, IntPtr.Zero);
-    SP_DEVINFO_DATA d = new SP_DEVINFO_DATA();
-    d.cbSize = Marshal.SizeOf(d);
-    if (!SetupDiCreateDeviceInfoW(set, "MEDIA", ref media, null, IntPtr.Zero, 1, ref d)) return "create failed " + Marshal.GetLastWin32Error();
-    byte[] ids = System.Text.Encoding.Unicode.GetBytes(hwid + "\0\0");
-    if (!SetupDiSetDeviceRegistryPropertyW(set, ref d, 1, ids, ids.Length)) return "hardware id failed " + Marshal.GetLastWin32Error();
-    if (!SetupDiCallClassInstaller(0x19, set, ref d)) return "register failed " + Marshal.GetLastWin32Error();
-    bool reboot;
-    if (!UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, hwid, inf, 1, out reboot)) return "driver install failed " + Marshal.GetLastWin32Error();
-    return "ok (reboot needed: " + reboot + ")";
-  }
-}
-"@
-  Write-Host ("direct install: " + [DevInst]::Install((Join-Path $dir "vbMmeCable64_win10.inf"), "VBAudioVACWDM"))
-  try {
-    Wait-Until { Test-Original } 90 "VB-CABLE's three devices to appear"
-  } catch {
-    Show-Diagnostics
-    throw
-  }
+  throw
 }
 Show-Cable "after install"
 

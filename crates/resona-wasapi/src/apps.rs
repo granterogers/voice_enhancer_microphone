@@ -56,8 +56,9 @@ pub const CABLE_MIC_NAME: &str = "Resona Microphone";
 /// What Resona renames VB-CABLE's playback side ("CABLE Input") to; Resona sends the cleaned
 /// voice there, so it's no use as speakers.
 pub const CABLE_LINK_NAME: &str = "Resona Internal";
-/// VB-CABLE's extra 16-channel playback device, which Resona turns off.
-pub const CABLE_EXTRA_NAME: &str = "CABLE In 16 Ch";
+/// VB-CABLE's extra 16-channel playback device, which Resona turns off ("CABLE In 16 Ch" in its
+/// .inf; Windows shows "CABLE In 16ch").
+pub const CABLE_EXTRA_NAME: &str = "CABLE In 16ch";
 
 /// Is this render endpoint VB-CABLE's input ("CABLE Input (VB-Audio Virtual Cable)", or
 /// "Resona Internal (VB-Audio Virtual Cable)" once Resona has renamed it)?
@@ -97,7 +98,7 @@ mod tests {
             "Resona Microphone (VB-Audio Virtual Cable)"
         ));
         assert!(!is_vb_cable_render(
-            "CABLE In 16 Ch (VB-Audio Virtual Cable)"
+            "CABLE In 16ch (VB-Audio Virtual Cable)"
         ));
         assert!(!is_vb_cable_capture("Resona Microphone"));
     }

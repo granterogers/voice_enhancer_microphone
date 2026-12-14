@@ -49,7 +49,7 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
    *Yes* to Windows, click *Install Driver*.
 3. Choose **Resona Microphone (VB-Audio Virtual Cable)** as the microphone in your call app.
    Resona renames VB-CABLE's "CABLE Output" to that, and switches off the extra
-   "CABLE In 16 Ch" speaker VB-CABLE adds (Settings → *Call apps show "Resona Microphone"*
+   "CABLE In 16ch" speaker VB-CABLE adds (Settings → *Call apps show "Resona Microphone"*
    turns this off; uninstalling Resona gives VB-CABLE its own names back).
 
 **One command instead** (PowerShell, no admin, no clicks): the same install, run silently.

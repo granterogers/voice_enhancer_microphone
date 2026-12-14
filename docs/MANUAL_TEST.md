@@ -85,8 +85,8 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 5.0b | Same, but say No to the permission prompt | "Install cancelled"; Try again works |
 | 5.0c | Settings → Privacy → **Check now** | "Checking GitHub…", then "You're up to date … checked just now" (or the new version downloads) |
 | 5.0d | Settings with a long mic name, a Wi-Fi rule and Export diagnostics, window at its narrowest | No sideways scrolling; long names wrap |
-| 5.0b | Right after 5.0a (or start Resona with VB-CABLE already installed, and click **Rename it** on the banner) | At most one more Windows permission prompt; then Teams/Zoom list **Resona Microphone (VB-Audio Virtual Cable)**, Windows' Sound settings show no "CABLE In 16 Ch", and Resona's footer says "your calls (Resona Microphone)" |
-| 5.0c | Settings → turn off *Call apps show "Resona Microphone"*; then uninstall Resona | Names go back to CABLE Output / CABLE Input and CABLE In 16 Ch is back; after uninstalling with the setting on they're back too |
+| 5.0b | Right after 5.0a (or start Resona with VB-CABLE already installed, and click **Rename it** on the banner) | At most one more Windows permission prompt; then Teams/Zoom list **Resona Microphone (VB-Audio Virtual Cable)**, Windows' Sound settings show no "CABLE In 16ch", and Resona's footer says "your calls (Resona Microphone)" |
+| 5.0c | Settings → turn off *Call apps show "Resona Microphone"*; then uninstall Resona | Names go back to CABLE Output / CABLE Input and CABLE In 16ch is back; after uninstalling with the setting on they're back too |
 | 5.11 | Left-click Resona's tray icon | Card opens above the clock in under ½ s; lists Resona (cleaned voice) first, then your mics; speakers below; the Windows defaults are ticked |
 | 5.11b | With the card open, talk; then press Ctrl+Alt+M | "Your mic" and "What others hear" move as you talk and the state reads **Live**; after the hotkey it reads **Muted** and "What others hear" drops |
 | 5.12 | Pick another mic in the card; check Settings → System → Sound | It is the Windows default input; Resona now listens to it (its level bar moves when you talk) |
