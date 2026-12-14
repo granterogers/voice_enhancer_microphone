@@ -190,18 +190,31 @@ test.describe("dialogs", () => {
     await expect(page.getByRole("dialog", { name: "Calibrate for this room" })).toBeVisible();
   });
 
-  test("calibration runs silence then speech", async ({ page }) => {
+  test("calibration starts at once, waits for the voice and applies itself", async ({ page }) => {
     await ready(page);
-    await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: /Calibrate/ }).click();
+    await page.getByRole("button", { name: "Recalibrate" }).click();
     const dlg = page.getByRole("dialog", { name: "Calibrate for this room" });
+    // No Start button: it is already measuring, with the sentence on screen to read ahead.
+    await expect(dlg.getByText(/Stay quiet…/)).toBeVisible();
+    await expect(dlg.getByText(/The quick brown fox/)).toBeVisible();
+    await expect(dlg.getByRole("button", { name: "Start" })).toHaveCount(0);
     await axe(page, "calibrate");
-    await dlg.getByRole("button", { name: "Start" }).click();
-    await expect(dlg.getByText("Stay quiet…")).toBeVisible();
-    await expect(dlg.getByText("Now talk normally")).toBeVisible({ timeout: 6000 });
-    await expect(dlg.getByRole("button", { name: "Apply" })).toBeVisible({ timeout: 6000 });
-    await dlg.getByRole("button", { name: "Apply" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Calibrated" })).toBeVisible();
+    await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 6000 });
+    await expect(dlg.getByText("Keep going…")).toBeVisible({ timeout: 4000 });
+    // No Apply button either: it closes by itself and says so.
+    await expect(page.getByRole("status").filter({ hasText: "Calibrated" })).toBeVisible({
+      timeout: 8000,
+    });
+    await expect(dlg).toBeHidden();
+  });
+
+  test("calibration that never hears you offers to try again", async ({ page }) => {
+    await ready(page, "?calibsilent=1");
+    await page.getByRole("button", { name: "Recalibrate" }).click();
+    const dlg = page.getByRole("dialog", { name: "Calibrate for this room" });
+    await expect(dlg.getByText("I didn't hear you")).toBeVisible({ timeout: 8000 });
+    await expect(dlg.getByRole("button", { name: "Try again" })).toBeVisible();
+    await axe(page, "calibrate unheard");
   });
 
   test("hear yourself is accessible", async ({ page }) => {
@@ -263,9 +276,12 @@ test("onboarding walks through every step accessibly", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Pick your microphone" })).toBeVisible();
   await axe(page, "onboarding 3");
   await page.getByRole("button", { name: "Continue" }).click();
+  // Step 4 goes straight into calibrating, and moves on by itself once it has heard you.
+  await expect(page.getByRole("dialog", { name: "Calibrate for this room" })).toBeVisible();
   await axe(page, "onboarding 4");
-  await page.getByRole("button", { name: "Skip" }).click();
-  await expect(page.getByText("CABLE Output (VB-Audio Virtual Cable)")).toBeVisible();
+  await expect(page.getByText("CABLE Output (VB-Audio Virtual Cable)")).toBeVisible({
+    timeout: 12000,
+  });
   await axe(page, "onboarding 5");
   await page.screenshot({ path: `${SHOTS}/onboarding-call-app.png` });
   await page.getByRole("button", { name: "Finish" }).click();

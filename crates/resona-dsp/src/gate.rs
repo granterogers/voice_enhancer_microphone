@@ -109,7 +109,7 @@ impl GateParams {
 
 pub const MAX_LOOKAHEAD_MS: f32 = 20.0;
 /// Detector frames recorded by the Calibrate flow (3 s of 5 ms frames).
-pub const CALIB_FRAMES: usize = 600;
+pub const CALIB_FRAMES: usize = 800; // 4 s of 5 ms frames (the longest calibration step)
 /// Short hold used when only the energy detector fired and VAD never confirmed speech.
 const ENERGY_ONLY_HOLD_MS: f32 = 150.0;
 /// Default background-voice rejection. Once the near-end talker's level is known, energy below

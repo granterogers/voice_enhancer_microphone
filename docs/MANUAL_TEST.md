@@ -19,7 +19,8 @@ Use `Resona-Setup.exe` / `Resona.exe` from the release candidate (the CI artifac
 | 1.4 | Reinstall VB-CABLE, relaunch | Step 2 shows "VB-CABLE found" |
 | 1.5 | Pick the headset mic, talk | "Your mic" meter moves — also after waiting 2 min on this step, and with VB-CABLE uninstalled |
 | 1.5a | Settings → Privacy & security → Microphone → turn off *Let desktop apps access your microphone*, return to step 3 | Within ~3 s: "Your mic is sending pure silence" and an *Open microphone settings* button that opens that page; turning access back on clears it |
-| 1.6 | Calibrate (also after 2 min with no call app open) | "Stay quiet…" 3 s, "Now talk normally" 3 s, then room noise / your voice / suggested trim; Apply shows a toast |
+| 1.6 | Recalibrate (also after 2 min with no call app open) | Starts at once: "Stay quiet… 3, 2, 1" with the sentence already shown; "Now read this out loud" waits for you (take your time), "Keep going…" with a progress bar for ~4 s; then it closes by itself with a "Calibrated" toast. No Start or Apply buttons |
+| 1.6b | Recalibrate and say nothing for 15 s | "I didn't hear you" with **Try again** |
 | 1.7 | Finish | Main window; tray icon present |
 
 ## 2. In a call

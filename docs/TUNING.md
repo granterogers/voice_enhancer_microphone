@@ -5,13 +5,16 @@ are the "Quiet room" preset; other presets are listed in `crates/resona-engine/s
 
 ## Before anything else: Calibrate
 
-Settings → **Calibrate for this room** (or the onboarding step) listens for 3 s of silence, then
-3 s of normal speech. It:
+**Recalibrate** on the main screen (or the setup step) starts at once: 3 s of silence while the
+sentence to read is already on screen, then it waits for your first word (up to 15 s) and listens
+for 4 s from there. Then it applies the result and closes by itself. It:
 
 1. sets the gate's **noise floor** (90th percentile of the silence);
 2. measures **your voice level** and seeds the talker-relative threshold;
-3. suggests an **input trim** that brings your speech to about −20 dBFS RMS. *Apply* adds it to
-   the current trim.
+3. adds an **input trim** that brings your speech to about −20 dBFS RMS to the current trim.
+
+If it never hears you, it keeps the room measurement, changes nothing about your voice, and offers
+*Try again*.
 
 Calibrate again when you move rooms or change microphones.
 

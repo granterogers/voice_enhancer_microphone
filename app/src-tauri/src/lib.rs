@@ -1,7 +1,7 @@
 //! Resona desktop app: a thin Tauri layer over `resona-host`. The web view only talks to the
 //! commands below; audio never leaves the host process and nothing here runs on the audio thread.
 
-use resona_engine::{EngineParams, LatencyReport, Preset, SimpleControls};
+use resona_engine::{CalibrationPhase, EngineParams, LatencyReport, Preset, SimpleControls};
 use resona_host::diagnostics::Diagnostics;
 use resona_host::settings::write_atomic;
 use resona_host::{ssid, AudioHost, BackendChoice, Endpoint, HostStatus, PresetStore, Settings};
@@ -550,17 +550,29 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
             let mut next_update = started + UPDATE_FIRST;
             let mut quiet_since: Option<Instant> = None;
             let mut cur_ssid: Option<String> = None;
+            let mut calibrating = false;
             while !stop.load(Ordering::Acquire) {
                 if let Some(m) = state.host.poll_meters() {
                     let _ = app.emit("meters", m);
                 }
-                if last_status.elapsed() >= Duration::from_secs(1) {
+                // Status once a second; 5× a second during a calibration so its progress moves.
+                let status_every = if calibrating {
+                    Duration::from_millis(200)
+                } else {
+                    Duration::from_secs(1)
+                };
+                if last_status.elapsed() >= status_every {
                     last_status = Instant::now();
                     // Meters run while either window shows them (main window or tray card).
                     state
                         .host
                         .set_ui_visible(main_visible(&app) || picker::is_open(&app));
-                    let _ = app.emit("status", state.host.status());
+                    let st = state.host.status();
+                    calibrating = matches!(
+                        st.calibration,
+                        CalibrationPhase::Silence | CalibrationPhase::Speech
+                    );
+                    let _ = app.emit("status", st);
                 }
                 if last_ssid.elapsed() >= Duration::from_secs(5) {
                     last_ssid = Instant::now();

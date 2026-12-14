@@ -46,7 +46,13 @@ pub enum CalibrationPhase {
     Done = 3,
 }
 
-const CALIB_BLOCKS: u32 = 300; // 3 s
+const CALIB_BLOCKS: u32 = 300; // quiet step: 3 s
+/// Talking step: 4 s of the user talking, counted from their first word (the sentence is on
+/// screen from the start, so they can read ahead during the quiet step)…
+const CALIB_SPEECH_BLOCKS: u32 = 400;
+/// …waiting up to 15 s for that first word before giving up ("didn't hear you").
+const CALIB_SPEECH_WAIT: u32 = 1500;
+const CALIB_FIRST_WORD_BLOCKS: u32 = 10;
 
 /// State shared between the audio thread and the controller.
 pub struct Shared {
@@ -60,6 +66,8 @@ pub struct Shared {
     calib_trim_db: AtomicF32,
     calib_talker_db: AtomicF32,
     calib_skip_speech: AtomicBool,
+    /// Progress through the current calibration step, 0..1 (0 while waiting for the first word).
+    calib_progress: AtomicF32,
     gate_state: AtomicU8,
     vad: AtomicF32,
     floor_db: AtomicF32,
@@ -99,6 +107,8 @@ pub struct EngineStatus {
     pub calib_suggested_trim_db: f32,
     /// Talker level measured by the speech step (NaN if not enough speech was heard).
     pub calib_talker_db: f32,
+    /// Progress through the current calibration step, 0..1.
+    pub calib_progress: f32,
     pub ml_decision: String,
     pub denoiser: DenoiserKind,
 }
@@ -122,6 +132,12 @@ pub struct Engine {
     calib_n: u32,
     calib_speech_acc: f64,
     calib_speech_n: u32,
+    /// The talking step heard the user's first word and is recording.
+    calib_heard: bool,
+    /// Quiet step: mean input power (broadband, like `in_rms`), the reference for "first word".
+    calib_room_acc: f64,
+    /// Consecutive blocks clearly above the room, before the first word counts.
+    calib_loud_run: u32,
     was_idle: bool,
 }
 
@@ -166,6 +182,7 @@ pub fn create(
         calib_trim_db: AtomicF32::new(0.0),
         calib_talker_db: AtomicF32::new(f32::NAN),
         calib_skip_speech: AtomicBool::new(false),
+        calib_progress: AtomicF32::new(0.0),
         gate_state: AtomicU8::new(GateState::Muted as u8),
         vad: AtomicF32::new(0.0),
         floor_db: AtomicF32::new(-65.0),
@@ -207,6 +224,9 @@ pub fn create(
         calib_n: 0,
         calib_speech_acc: 0.0,
         calib_speech_n: 0,
+        calib_heard: false,
+        calib_room_acc: 0.0,
+        calib_loud_run: 0,
         was_idle: false,
     };
     e.apply_params(p);
@@ -428,6 +448,10 @@ impl Engine {
             self.calib_n = 0;
             self.calib_speech_acc = 0.0;
             self.calib_speech_n = 0;
+            self.calib_heard = false;
+            self.calib_room_acc = 0.0;
+            self.calib_loud_run = 0;
+            self.shared.calib_progress.set(0.0);
             self.shared
                 .calib_phase
                 .store(CalibrationPhase::Silence as u8, Ordering::Release);
@@ -438,8 +462,13 @@ impl Engine {
                     self.chain.gate.begin_calibration();
                 }
                 self.calib_n += 1;
+                self.calib_room_acc += (in_rms as f64).powi(2);
+                self.shared
+                    .calib_progress
+                    .set(self.calib_n as f32 / CALIB_BLOCKS as f32);
                 if self.calib_n >= CALIB_BLOCKS {
                     self.chain.gate.finish_calibration();
+                    self.shared.calib_progress.set(0.0);
                     self.shared
                         .calib_floor_db
                         .set(self.chain.gate.floor.floor_db());
@@ -453,17 +482,45 @@ impl Engine {
                 }
             }
             2 => {
-                if self.calib_n == 0 {
-                    self.chain.gate.begin_calibration();
+                let db = resona_dsp::lin_to_db(in_rms);
+                let loud = db > self.shared.calib_floor_db.get() + 10.0;
+                self.calib_n += 1;
+                if !self.calib_heard {
+                    // First word: 100 ms clearly (12 dB) above the room as measured in the quiet
+                    // step, on the same broadband level, so hiss and clicks don't count.
+                    let room_db = pow_to_db((self.calib_room_acc / CALIB_BLOCKS as f64) as f32);
+                    if db > room_db + 12.0 {
+                        self.calib_loud_run += 1;
+                    } else {
+                        self.calib_loud_run = 0;
+                    }
+                    if self.calib_loud_run >= CALIB_FIRST_WORD_BLOCKS {
+                        // First word: record the next 4 s (the gate keeps its own frames).
+                        self.calib_heard = true;
+                        self.calib_n = 1;
+                        self.chain.gate.begin_calibration();
+                    } else if self.calib_n >= CALIB_SPEECH_WAIT {
+                        // Nobody spoke: keep the room measurement, suggest nothing for the voice.
+                        self.shared.calib_trim_db.set(0.0);
+                        self.shared.calib_talker_db.set(f32::NAN);
+                        self.shared.calib_progress.set(0.0);
+                        self.shared
+                            .calib_phase
+                            .store(CalibrationPhase::Done as u8, Ordering::Release);
+                        return;
+                    } else {
+                        return;
+                    }
                 }
                 // Average input level of the louder (speech) blocks → suggested trim toward -20 dBFS.
-                let db = resona_dsp::lin_to_db(in_rms);
-                if db > self.shared.calib_floor_db.get() + 10.0 {
+                if loud {
                     self.calib_speech_acc += (in_rms as f64).powi(2);
                     self.calib_speech_n += 1;
                 }
-                self.calib_n += 1;
-                if self.calib_n >= CALIB_BLOCKS {
+                self.shared
+                    .calib_progress
+                    .set(self.calib_n as f32 / CALIB_SPEECH_BLOCKS as f32);
+                if self.calib_n >= CALIB_SPEECH_BLOCKS {
                     let trim = if self.calib_speech_n > 20 {
                         let rms_db =
                             pow_to_db((self.calib_speech_acc / self.calib_speech_n as f64) as f32);
@@ -474,6 +531,7 @@ impl Engine {
                     self.shared.calib_trim_db.set(trim);
                     let talker = self.chain.gate.finish_talker_calibration();
                     self.shared.calib_talker_db.set(talker.unwrap_or(f32::NAN));
+                    self.shared.calib_progress.set(1.0);
                     self.shared
                         .calib_phase
                         .store(CalibrationPhase::Done as u8, Ordering::Release);
@@ -577,7 +635,8 @@ impl Controller {
             .input_rate_changed
             .store(true, Ordering::Release);
     }
-    /// Start the guided calibration: 3 s of silence, then (unless `skip_speech`) 3 s of speech.
+    /// Start the guided calibration: 3 s of silence, then (unless `skip_speech`) 4 s of speech
+    /// from the user's first word (waiting up to 15 s for it).
     pub fn start_calibration(&self, skip_speech: bool) {
         self.shared
             .calib_skip_speech
@@ -620,6 +679,7 @@ impl Controller {
                 _ => CalibrationPhase::Idle,
             },
             calib_floor_db: sh.calib_floor_db.get(),
+            calib_progress: sh.calib_progress.get(),
             calib_suggested_trim_db: sh.calib_trim_db.get(),
             calib_talker_db: sh.calib_talker_db.get(),
             ml_decision: info.0.clone(),

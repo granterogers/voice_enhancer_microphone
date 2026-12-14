@@ -79,8 +79,8 @@ impl OfflineSession {
         self.run_calibration(noise, None);
     }
 
-    /// Run both Calibrate steps: 3 s of `noise` (the user is silent), then 3 s of `speech` (the
-    /// user says a sentence in the same room). Returns the suggested input trim (dB).
+    /// Run both Calibrate steps: 3 s of `noise` (the user is silent), then `speech` (the user says
+    /// a sentence in the same room) until 4 s from the first word. Returns the suggested input trim (dB).
     pub fn calibrate_with_speech(&mut self, noise: &[f32], speech: &[f32]) -> f32 {
         self.run_calibration(noise, Some(speech));
         self.controller.status().calib_suggested_trim_db
