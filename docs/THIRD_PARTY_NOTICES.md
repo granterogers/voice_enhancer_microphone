@@ -17,9 +17,9 @@ No GPL/AGPL code is included (enforced in CI by `cargo deny check licenses`).
 **VB-CABLE** Virtual Audio Device by VB-Audio Software (Vincent Burel) —
 <https://vb-audio.com/Cable/>. VB-CABLE is **donationware**: it is free to use, and if you find it
 useful please support its author at vb-audio.com. Resona does not bundle or redistribute VB-CABLE.
-Its **Install VB-CABLE** button downloads VB-Audio's unmodified driver pack from vb-audio.com on
-your click (checked against a pinned SHA-256) and opens VB-Audio's own installer, where you accept
-VB-Audio's licence and click *Install Driver*. Origin: www.vb-cable.com. VB-CABLE is a
+When VB-CABLE is missing, Resona's installer (and the **Install VB-CABLE** button) downloads
+VB-Audio's unmodified driver pack from vb-audio.com (checked against a pinned SHA-256) and opens
+VB-Audio's own installer, where you accept VB-Audio's licence and click *Install Driver*. Origin: www.vb-cable.com. VB-CABLE is a
 donationware, all participations are welcome.
 
 ## Tray device picker

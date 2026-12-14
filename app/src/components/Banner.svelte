@@ -14,6 +14,10 @@
       !!mic &&
       !mic.is_headphones,
   );
+  // There's no place picker on the main screen, so offer the way back once a headset is in use.
+  const speakerOff = $derived(
+    app.settings.active_preset === "speaker" && !!mic && mic.is_headphones,
+  );
 </script>
 
 {#if app.status?.vb_cable_missing}
@@ -84,6 +88,14 @@
       <button class="link" onclick={() => app.saveSettings({ suggest_speaker_mode: false })}
         >Don't suggest again</button
       >
+    </div>
+  </div>
+{:else if speakerOff}
+  <div class="banner info" role="status">
+    <Icon name="headphones" />
+    <div>
+      You're on a headset, so <strong>Speaker mode</strong> isn't needed.
+      <button class="link" onclick={() => app.applyPreset("quiet-room")}>Turn it off</button>
     </div>
   </div>
 {/if}

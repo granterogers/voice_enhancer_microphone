@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "../lib/app.svelte";
   import { amountWord, gateHint, gateLabel } from "../lib/format";
-  import Icon, { type IconName } from "./Icon.svelte";
+  import Icon from "./Icon.svelte";
   import Meter from "./Meter.svelte";
   import MuteButton from "./MuteButton.svelte";
   import Orb from "./Orb.svelte";
@@ -18,17 +18,6 @@
 
   const warmthWord = (v: number) =>
     v < 0.2 ? "Natural" : v < 0.45 ? "Light" : v < 0.8 ? "Warm" : "Rich";
-
-  // The four places people use Resona; each is a built-in preset.
-  const PLACES: { id: string; name: string; hint: string; icon: IconName }[] = [
-    { id: "quiet-room", name: "Quiet room", hint: "Home or a quiet office", icon: "home" },
-    { id: "cafe", name: "Busy place", hint: "Café, open office, people talking", icon: "cup" },
-    { id: "speaker", name: "Laptop speakers", hint: "No headphones on", icon: "laptop" },
-    { id: "bluetooth", name: "Headset", hint: "Bluetooth headset or earbuds", icon: "headset" },
-  ];
-  const placeIds = PLACES.map((p) => p.id);
-  const place = $derived(app.settings.active_preset);
-  const placeKnown = $derived(placeIds.includes(place));
 
   const monitor = $derived(app.status?.monitor ?? false);
   const DELAYS = [
@@ -77,51 +66,13 @@
   <Meter label="What others hear" rmsDb={m.out_rms_db} peakDb={m.out_peak_db} numbers={expert} />
 </section>
 
-<section class="card" aria-labelledby="place-title">
-  <div class="card-head">
-    <h2 id="place-title">Where are you?</h2>
-    <p>Resona tunes its noise removal for the place you're in.</p>
-  </div>
-  {#if expert}
-    <PresetChips />
-  {:else}
-    <div
-      class="places"
-      role="radiogroup"
-      aria-labelledby="place-title"
-      tabindex="-1"
-      onkeydown={(e) => roving(e, placeIds, place, (id) => app.applyPreset(id))}
-    >
-      {#each PLACES as p, i (p.id)}
-        <button
-          role="radio"
-          class="place"
-          aria-checked={place === p.id}
-          aria-describedby="place-{p.id}-hint"
-          tabindex={place === p.id || (!placeKnown && i === 0) ? 0 : -1}
-          onclick={() => app.applyPreset(p.id)}
-        >
-          <Icon name={p.icon} size={22} />
-          <strong>{p.name}</strong>
-          <span id="place-{p.id}-hint">{p.hint}</span>
-        </button>
-      {/each}
-    </div>
-  {/if}
-  <div class="recal">
-    <p id="recal-hint">
-      Moved somewhere new, or the noise changed? Resona re-learns the room in about 10 seconds.
-    </p>
-    <button class="btn" aria-describedby="recal-hint" onclick={() => (app.dialog = "calibrate")}>
-      <Icon name="target" size={18} /> Recalibrate
-    </button>
-  </div>
-</section>
-
 <section class="card" aria-labelledby="voice-title">
   <div class="card-head">
     <h2 id="voice-title">Your voice</h2>
   </div>
+  {#if expert}
+    <PresetChips />
+  {/if}
   <Slider
     id="s-noise"
     icon="waves"
@@ -140,6 +91,14 @@
     hint="Adds depth and body, like a good studio mic. Lower sounds more like your bare mic."
     onchange={(v) => app.setSimple({ ...app.simple, richness: v })}
   />
+  <div class="recal">
+    <p id="recal-hint">
+      Moved somewhere new, or the noise changed? Resona re-learns the room in about 10 seconds.
+    </p>
+    <button class="btn" aria-describedby="recal-hint" onclick={() => (app.dialog = "calibrate")}>
+      <Icon name="target" size={18} /> Recalibrate
+    </button>
+  </div>
 </section>
 
 <section class="card" aria-labelledby="hear-title">
@@ -257,45 +216,6 @@
   .with-icon > :global(svg) {
     flex: none;
     margin-top: 1px;
-    color: var(--live);
-  }
-  .places {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
-  .place {
-    display: grid;
-    gap: 2px;
-    justify-items: start;
-    text-align: left;
-    padding: 10px 12px;
-    border-radius: var(--radius-ctl);
-    border: 1px solid var(--hairline-2);
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-    font: inherit;
-    transition:
-      background var(--t-fast) var(--ease),
-      border-color var(--t-fast) var(--ease);
-  }
-  .place :global(svg) {
-    margin-bottom: 4px;
-    color: var(--text-2);
-  }
-  .place span {
-    font-size: 12px;
-    color: var(--text-2);
-  }
-  .place:hover {
-    background: var(--surface-2);
-  }
-  .place[aria-checked="true"] {
-    border-color: var(--live);
-    background: rgba(61, 219, 184, 0.1);
-  }
-  .place[aria-checked="true"] :global(svg) {
     color: var(--live);
   }
   .recal {

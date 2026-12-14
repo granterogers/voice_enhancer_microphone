@@ -139,8 +139,8 @@ pub fn at_startup(app: &AppHandle, tidy: bool) {
         .ok();
 }
 
-/// `Resona.exe --cable tidy|restore|status [--elevated]`. Without `--elevated`, a change that
-/// needs admin rights relaunches itself with them (UAC prompt), as the uninstaller relies on.
+/// `Resona.exe --cable tidy|restore|status|install [--elevated]`. Without `--elevated`, a change
+/// that needs admin rights relaunches itself with them (UAC prompt), as the uninstaller relies on.
 pub fn cli(args: &[String]) -> i32 {
     let what = args
         .iter()
@@ -159,6 +159,7 @@ pub fn cli(args: &[String]) -> i32 {
             }
             return cable::exit::DONE;
         }
+        "install" => return install_cli(args),
         _ => return cable::exit::FAILED,
     };
     match cable::set_tidy(on) {
@@ -175,4 +176,78 @@ pub fn cli(args: &[String]) -> i32 {
             cable::exit::FAILED
         }
     }
+}
+
+/// `Resona.exe --cable install`, run by `Resona-Setup.exe` and the one-line installer: if
+/// VB-CABLE is missing, ask Windows for admin rights once (UAC), download VB-Audio's pack (pinned
+/// SHA-256), open VB-Audio's own setup (its licence and *Install Driver* button: VB-CABLE's licence
+/// doesn't allow installing it silently from another installer), wait for the devices, then
+/// rename them for Resona — all in that one elevated run, so there's no second prompt. With
+/// VB-CABLE already there it only tidies. Exit codes: `cable::exit` (`NEEDS_ADMIN`: the user said
+/// no to the UAC prompt; `NOT_INSTALLED`: VB-Audio's setup closed without installing).
+fn install_cli(args: &[String]) -> i32 {
+    let elevated = args.iter().any(|a| a == "--elevated");
+    // Settings live with the user's profile, which the elevated copy may not share.
+    let tidy = !args.iter().any(|a| a == "--no-tidy") && (elevated || tidy_setting());
+    if cable::state().installed {
+        return if tidy {
+            cli(&["--cable".into(), "tidy".into()])
+        } else {
+            cable::exit::DONE
+        };
+    }
+    if !elevated {
+        let extra = if tidy { "" } else { " --no-tidy" };
+        return match crate::vbcable::run_self_elevated(&format!(
+            "--cable install --elevated{extra}"
+        )) {
+            Ok(Some(code)) => code as i32,
+            Ok(None) => cable::exit::NEEDS_ADMIN,
+            Err(e) => {
+                log::warn!("VB-CABLE install: {e:#}");
+                cable::exit::FAILED
+            }
+        };
+    }
+    let dir = crate::vbcable::work_dir();
+    let result = crate::vbcable::download()
+        .and_then(|bytes| crate::vbcable::unpack(&bytes, &dir))
+        .and_then(|setup| crate::vbcable::run_setup(&setup));
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Err(e) = result {
+        log::warn!("VB-CABLE install: {e:#}");
+        return cable::exit::FAILED;
+    }
+    // The devices show up a few seconds after VB-Audio's setup finishes.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !cable::state().installed {
+        if Instant::now() >= deadline {
+            return cable::exit::NOT_INSTALLED;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if !tidy {
+        return cable::exit::DONE;
+    }
+    match cable::set_tidy(true) {
+        Ok(o) => o.exit_code(),
+        Err(e) => {
+            log::warn!("VB-CABLE tidy after install: {e:#}");
+            // VB-CABLE itself is installed; Resona retries the names at start-up.
+            cable::exit::DONE
+        }
+    }
+}
+
+/// The "Call apps show Resona Microphone" setting, read straight from the settings file
+/// (`%APPDATA%\app.resona.desktop`, where the app keeps it). On by default.
+fn tidy_setting() -> bool {
+    std::env::var_os("APPDATA")
+        .map(|d| {
+            resona_host::settings::Settings::load(
+                &std::path::Path::new(&d).join("app.resona.desktop"),
+            )
+            .tidy_cable
+        })
+        .unwrap_or(true)
 }

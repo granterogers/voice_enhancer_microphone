@@ -139,6 +139,15 @@ Invoke-Cable $Exe "restore"
 Show-Cable "after restore"
 if (-not (Test-Original)) { throw "VB-CABLE isn't back to its own names after --cable restore" }
 
+Write-Host "`n== 2b. --cable install (what Resona-Setup.exe runs) with VB-CABLE there only renames it"
+Invoke-Cable $Exe "install"
+Show-Cable "after --cable install"
+if (-not (Test-Tidy)) { throw "--cable install with VB-CABLE present didn't tidy it" }
+Invoke-Cable $Exe "restore"
+$code = Invoke-Bounded $Exe @("--cable", "install", "--no-tidy") 60 "Resona.exe --cable install --no-tidy"
+if ($code -ne 0) { throw "--cable install --no-tidy exited with $code" }
+if (-not (Test-Original)) { throw "--cable install --no-tidy renamed VB-CABLE" }
+
 Write-Host "`n== 3. without admin rights (informational: decides whether users see a UAC prompt)"
 $marker = Join-Path $env:RUNNER_TEMP "vbc-basic.txt"
 $cmd = Join-Path $env:RUNNER_TEMP "vbc-basic.cmd"

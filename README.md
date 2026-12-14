@@ -9,7 +9,7 @@ Windows 11. It removes background noise with on-device AI, mutes you automatical
 talking, and gives your voice a broadcast polish — in about 32 ms, entirely on your PC.
 
 <p align="center">
-  <img src="site/public/screenshots/simple-open.png" width="300" alt="Resona's main window: a glowing teal orb labelled Live, a mute button, two level bars and a Where are you? choice of Quiet room, Busy place, Laptop speakers or Headset">
+  <img src="site/public/screenshots/simple-open.png" width="300" alt="Resona's main window: a glowing teal orb labelled Live, a mute button, two level bars and the Your voice sliders">
   &nbsp;
   <img src="site/public/screenshots/advanced.png" width="560" alt="Resona with expert controls on: a side panel with input, AI noise removal, de-hiss and voice gate controls">
 </p>
@@ -40,27 +40,30 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 ## Install
 
 1. Download **`Resona-Setup.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
-   and run it: Next, Install, done. It installs for your Windows account only (no admin prompt)
+   and run it: Next, Install, done. It installs for your Windows account
    into `%LOCALAPPDATA%\Resona`, adds Resona to the Start menu and to **Settings → Apps**, and
-   starts it.
-2. Follow the 1-minute setup. If [VB-CABLE](https://vb-cable.com) (free donationware virtual
-   audio cable by VB-Audio) isn't installed yet, click **Install VB-CABLE**: Resona downloads
-   VB-Audio's own package from vb-audio.com, checks it, and opens VB-Audio's installer — say
-   *Yes* to Windows, click *Install Driver*.
+   starts it. If [VB-CABLE](https://vb-cable.com) (free donationware virtual audio cable by
+   VB-Audio) isn't installed yet, the installer sets it up too: it downloads VB-Audio's own
+   package from vb-audio.com, checks it, and opens VB-Audio's installer — say *Yes* to Windows,
+   click *Install Driver*. (VB-CABLE's licence doesn't allow installing it silently from another
+   installer, so that one click is VB-Audio's.)
+2. Follow the 1-minute setup. If VB-CABLE still isn't there (you skipped it, or Windows wants a
+   restart first), setup and the banner offer **Install VB-CABLE**, which does the same.
 3. Choose **Resona Microphone (VB-Audio Virtual Cable)** as the microphone in your call app.
    Resona renames VB-CABLE's "CABLE Output" to that, and switches off the extra
    "CABLE In 16ch" speaker VB-CABLE adds (Settings → *Call apps show "Resona Microphone"*
    turns this off; uninstalling Resona gives VB-CABLE its own names back).
 
-**One command instead** (PowerShell, no admin, no clicks): the same install, run silently.
+**One command instead** (PowerShell): the same install, run silently. If VB-CABLE is missing it
+then opens VB-Audio's installer as above (or add `-NoCable` to skip that).
 
 ```powershell
 irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex
 ```
 
 It downloads the latest `Resona-Setup.exe`, checks its SHA-256 against the release notes and
-GitHub's own digest, installs and starts Resona. Run it again any time to repair or update. From
-Command Prompt: `powershell -c "irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex"`. It tells you if VB-CABLE is missing.
+GitHub's own digest, installs Resona, sets up VB-CABLE if it's missing, and starts Resona. Run it
+again any time to repair or update. From Command Prompt: `powershell -c "irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1 | iex"`.
 
 **No installer:** `Resona.exe` on the same release page is the same app as one portable file
 (no DLLs or model files beside it; the AI models are built in). Run it from a folder you can

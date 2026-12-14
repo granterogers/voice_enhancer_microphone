@@ -14,6 +14,17 @@
     Delete "$LOCALAPPDATA\Programs\Resona\Resona.exe"
     RMDir "$LOCALAPPDATA\Programs\Resona"
   ${EndIf}
+
+  ; VB-CABLE is part of installing Resona: if it's missing, Resona asks Windows for admin rights
+  ; once, downloads VB-Audio's pack (pinned SHA-256), opens VB-Audio's setup (click Install
+  ; Driver; its licence doesn't allow a silent install from another installer) and renames the
+  ; devices to "Resona Microphone". With VB-CABLE already there it only renames. Skipped for
+  ; silent installs (/S: the one-line installer runs this step itself; tests stay unattended).
+  ${IfNot} ${Silent}
+  ${AndIf} $UpdateMode <> 1
+    DetailPrint "Setting up VB-CABLE, the virtual microphone call apps use..."
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --cable install'
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
