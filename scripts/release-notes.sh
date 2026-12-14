@@ -50,6 +50,7 @@ cat <<NOTE
    Windows account only, so there's no admin prompt, and you can remove it from Settings → Apps.
 2. No [VB-CABLE](https://vb-cable.com) yet? Click **Install VB-CABLE** in Resona's setup: it
    downloads VB-Audio's own package and opens their installer (VB-CABLE is donationware).
+   Then pick **Resona Microphone** as the microphone in Teams, Zoom or Meet.
 3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
    choose **More info → Run anyway**.
 
