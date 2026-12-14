@@ -21,9 +21,12 @@ use windows::Win32::Media::Audio::{
     DEVICE_STATE_DISABLED,
 };
 use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::StructuredStorage::{
+    PropVariantChangeType, PROPVARIANT, PVCHF_DEFAULT,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Com::{STGM_READ, STGM_READWRITE};
+use windows::Win32::System::Variant::VT_LPWSTR;
 use windows_core::Interface;
 
 use crate::apps::CABLE_EXTRA_NAME;
@@ -180,6 +183,22 @@ pub fn cable_report() -> anyhow::Result<Vec<String>> {
         .collect())
 }
 
+/// A `VT_LPWSTR` string, the type Windows keeps device names in. (`PROPVARIANT::from(&str)` makes a
+/// `VT_BSTR`, which Windows stores as an opaque blob: the name then reads back fine through the
+/// property store, but Windows can't build the full name apps show from it, which comes out empty.)
+fn lpwstr(value: &str) -> windows_core::Result<PROPVARIANT> {
+    let src = PROPVARIANT::from(value);
+    let mut dst = PROPVARIANT::default();
+    unsafe { PropVariantChangeType(&mut dst, &src, PVCHF_DEFAULT, VT_LPWSTR)? };
+    if dst.vt() != VT_LPWSTR {
+        return Err(windows_core::Error::new(
+            windows::Win32::Foundation::E_UNEXPECTED,
+            "couldn't make a VT_LPWSTR name",
+        ));
+    }
+    Ok(dst)
+}
+
 fn mm_enumerator() -> windows_core::Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
@@ -192,7 +211,7 @@ fn is_denied(e: &windows_core::Error) -> bool {
 /// else the property store, which needs admin rights.
 fn set_string(id: &str, key: &PROPERTYKEY, value: &str) -> windows_core::Result<()> {
     let w = HSTRING::from(id);
-    let mut pv = PROPVARIANT::from(value);
+    let mut pv = lpwstr(value)?;
     if policy_set_property(id, key, &mut pv).is_ok() {
         return Ok(());
     }
@@ -269,11 +288,24 @@ fn apply(tidy: bool) -> anyhow::Result<TidyOutcome> {
     if let Some(e) = first_err {
         return Err(e);
     }
-    let after = state_of(&cable_endpoints()?);
+    let after_eps = cable_endpoints()?;
+    let after = state_of(&after_eps);
     anyhow::ensure!(
         after.tidy == tidy || !after.installed,
         "Windows accepted the change but the device names didn't change"
     );
+    // What apps show is the full name ("Resona Microphone (VB-Audio Virtual Cable)"): make sure
+    // Windows rebuilt it from the new name.
+    if let Some(e) = after_eps
+        .iter()
+        .find(|e| e.role != Role::Extra && !e.full.starts_with(e.desc.as_str()))
+    {
+        anyhow::bail!(
+            "Windows shows {:?} as {:?}: the full name didn't follow",
+            e.desc,
+            e.full
+        );
+    }
     Ok(TidyOutcome::Done)
 }
 
