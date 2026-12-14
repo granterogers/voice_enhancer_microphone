@@ -60,6 +60,8 @@ class AppState {
   /** A newer release the background updater found or installed. */
   update = $state<UpdateInfo | null>(null);
   updateCheck = $state<UpdateCheck>({ checked_at: null, outcome: "never" });
+  /** Calibrations applied with the user's voice heard (setup moves on when this changes). */
+  calibrations = $state(0);
   /** One-click VB-CABLE install progress; null until the user starts it. */
   cable = $state<CableProgress | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;

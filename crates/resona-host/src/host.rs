@@ -52,6 +52,8 @@ pub struct HostStatus {
     pub calib_floor_db: Option<f32>,
     pub calib_suggested_trim_db: Option<f32>,
     pub calib_talker_db: Option<f32>,
+    /// Progress through the current calibration step, 0..1.
+    pub calib_progress: f32,
     pub ml_decision: String,
     pub denoiser: DenoiserKind,
     pub rebuilding: bool,
@@ -498,6 +500,7 @@ impl AudioHost {
                 None
             },
             calib_talker_db: nan(st.calib_talker_db),
+            calib_progress: st.calib_progress,
             ml_decision: st.ml_decision,
             denoiser: st.denoiser,
             rebuilding: self.ctl.is_rebuilding(),

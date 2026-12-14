@@ -10,7 +10,12 @@
   let step = $state(0);
   let heading = $state<HTMLHeadingElement>();
   const cableMissing = $derived(app.status?.vb_cable_missing ?? false);
-  const calibrated = $derived(app.status?.calibration === "done");
+  // Setup jumps straight into calibrating at step 3 and moves on once it succeeds.
+  const calibratedAt = app.calibrations;
+  const calibrated = $derived(app.calibrations > calibratedAt);
+  $effect(() => {
+    if (calibrated && step === 3) go(4);
+  });
 
   function go(n: number) {
     step = n;
@@ -85,22 +90,23 @@
     <MicProblem />
     <div class="nav">
       <button class="btn ghost" onclick={() => go(1)}>Back</button>
-      <button class="btn primary" onclick={() => go(3)}>Continue</button>
+      <button
+        class="btn primary"
+        onclick={() => {
+          go(3);
+          app.dialog = "calibrate";
+        }}>Continue</button
+      >
     </div>
   {:else if step === 3}
     <h2 id="onb-h" tabindex="-1" bind:this={heading}>Calibrate for your room</h2>
     <p>
-      Six seconds: Resona listens to the room, then to you, so auto-mute opens for your voice and
-      ignores the background. You can do this again any time from Settings.
+      About ten seconds: Resona listens to the room, then to you reading one sentence, so auto-mute
+      opens for your voice and ignores the background. You can redo it any time with Recalibrate.
     </p>
-    {#if calibrated}<div class="status ok" role="status"><Icon name="check" /> Calibrated</div>{/if}
     <div class="nav">
       <button class="btn ghost" onclick={() => go(4)}>Skip</button>
-      {#if calibrated}
-        <button class="btn primary" onclick={() => go(4)}>Continue</button>
-      {:else}
-        <button class="btn primary" onclick={() => (app.dialog = "calibrate")}>Calibrate</button>
-      {/if}
+      <button class="btn primary" onclick={() => (app.dialog = "calibrate")}>Calibrate</button>
     </div>
   {:else}
     <h2 id="onb-h" tabindex="-1" bind:this={heading}>Choose Resona in your call app</h2>

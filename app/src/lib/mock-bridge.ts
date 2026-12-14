@@ -118,6 +118,9 @@ export function createMockBridge(): Bridge {
   let monitor = false;
   let recording: HostStatus["recording"] = "idle";
   let calib: HostStatus["calibration"] = "idle";
+  let calibProgress = 0;
+  // ?calibsilent=1: the user never speaks during calibration ("didn't hear you").
+  const calibUnheard = q.get("calibsilent") === "1";
   let cableMissing = q.get("cable") === "0";
   const cableCbs = new Set<(p: CableProgress) => void>();
   // ?cablefail=1: the download check fails (shows the fallback link).
@@ -170,7 +173,8 @@ export function createMockBridge(): Bridge {
     calibration: calib,
     calib_floor_db: calib === "done" ? -62.4 : null,
     calib_suggested_trim_db: calib === "done" ? 3.5 : null,
-    calib_talker_db: calib === "done" ? -23.1 : null,
+    calib_talker_db: calib === "done" && !calibUnheard ? -23.1 : null,
+    calib_progress: calibProgress,
     ml_decision: "worker (inline p99 5.8 ms > 3 ms)",
     denoiser: params.denoiser,
     rebuilding: false,
@@ -300,19 +304,29 @@ export function createMockBridge(): Bridge {
       params.bypass_all = b;
     },
     async startCalibration(skipSpeech) {
-      calib = "silence";
-      pushStatus();
-      await wait(3000);
+      // Same shape as the engine: 3 s quiet, then (after the first word) 4 s of talking.
+      const step = async (phase: HostStatus["calibration"], ms: number) => {
+        calib = phase;
+        for (let t = 0; t <= ms; t += 200) {
+          calibProgress = Math.min(1, t / ms);
+          pushStatus();
+          await wait(200);
+        }
+      };
+      await step("silence", 3000);
       if (!skipSpeech) {
         calib = "speech";
+        calibProgress = 0;
         pushStatus();
-        await wait(3000);
+        await wait(calibUnheard ? 1500 : 800); // waiting for the first word
+        if (!calibUnheard) await step("speech", 4000);
       }
+      calibProgress = calibUnheard ? 0 : 1;
       calib = "done";
       pushStatus();
     },
     async applyCalibration() {
-      params.input_trim_db = 3.5;
+      params.input_trim_db = calibUnheard ? 0 : 3.5;
       calib = "idle";
       return clone(params);
     },

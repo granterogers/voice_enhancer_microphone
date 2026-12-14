@@ -147,6 +147,8 @@ export interface HostStatus {
   calib_floor_db: number | null;
   calib_suggested_trim_db: number | null;
   calib_talker_db: number | null;
+  /** Progress through the current calibration step, 0..1 (0 while waiting for the first word). */
+  calib_progress: number;
   ml_decision: string;
   denoiser: DenoiserKind;
   rebuilding: boolean;
