@@ -83,50 +83,75 @@ pub enum SetupResult {
 
 /// Open VB-Audio's setup and wait for it to close. Its manifest requires admin rights, so
 /// Windows shows the UAC prompt.
-#[cfg(windows)]
 pub fn run_setup(setup: &Path) -> anyhow::Result<SetupResult> {
+    Ok(match shell_run(setup, None, false)? {
+        Some(_) => SetupResult::Closed,
+        None => SetupResult::Declined,
+    })
+}
+
+/// Run this exe again with admin rights (Windows asks first) and `args`, and wait for it.
+/// `None` when the user said no.
+pub fn run_self_elevated(args: &str) -> anyhow::Result<Option<u32>> {
+    let exe = std::env::current_exe()?;
+    shell_run(&exe, Some(args), true)
+}
+
+/// Start `file` through the shell ("runas" asks for admin rights) and wait for it to exit.
+/// `Ok(None)`: the user declined the admin prompt.
+#[cfg(windows)]
+fn shell_run(file: &Path, params: Option<&str>, elevate: bool) -> anyhow::Result<Option<u32>> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED};
-    use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, WaitForSingleObject, INFINITE,
+    };
     use windows_sys::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
     let wide = |p: &std::ffi::OsStr| p.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
-    let file = wide(setup.as_os_str());
-    let dir = wide(setup.parent().unwrap_or(Path::new(".")).as_os_str());
-    let verb = wide(std::ffi::OsStr::new("open"));
+    let path = wide(file.as_os_str());
+    let dir = wide(file.parent().unwrap_or(Path::new(".")).as_os_str());
+    let verb = wide(std::ffi::OsStr::new(if elevate { "runas" } else { "open" }));
+    let params = params.map(|p| wide(std::ffi::OsStr::new(p)));
     // SAFETY: a zeroed SHELLEXECUTEINFOW is valid; every pointer we set outlives the call.
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
     info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
     info.lpVerb = verb.as_ptr();
-    info.lpFile = file.as_ptr();
+    info.lpFile = path.as_ptr();
     info.lpDirectory = dir.as_ptr();
-    info.nShow = SW_SHOWNORMAL;
+    if let Some(p) = &params {
+        info.lpParameters = p.as_ptr();
+    }
+    // Resona's own helper has no window; VB-Audio's setup shows its own.
+    info.nShow = if elevate { SW_HIDE } else { SW_SHOWNORMAL };
     // SAFETY: `info` is fully initialised above.
     if unsafe { ShellExecuteExW(&mut info) } == 0 {
         // SAFETY: plain thread-local error read.
         let err = unsafe { GetLastError() };
         if err == ERROR_CANCELLED {
-            return Ok(SetupResult::Declined);
+            return Ok(None);
         }
-        anyhow::bail!("couldn't start VB-CABLE's setup (Windows error {err})");
+        anyhow::bail!("couldn't start {} (Windows error {err})", file.display());
     }
+    let mut code = 0u32;
     if !info.hProcess.is_null() {
         // SAFETY: we own the process handle returned by ShellExecuteExW.
         unsafe {
             WaitForSingleObject(info.hProcess, INFINITE);
+            GetExitCodeProcess(info.hProcess, &mut code);
             CloseHandle(info.hProcess);
         }
     }
-    Ok(SetupResult::Closed)
+    Ok(Some(code))
 }
 
 #[cfg(not(windows))]
-pub fn run_setup(_setup: &Path) -> anyhow::Result<SetupResult> {
-    anyhow::bail!("VB-CABLE installs on Windows only")
+fn shell_run(_file: &Path, _params: Option<&str>, _elevate: bool) -> anyhow::Result<Option<u32>> {
+    anyhow::bail!("VB-CABLE is Windows only")
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Bridge, Unlisten } from "./bridge";
 import type {
   CableProgress,
+  CableView,
   EngineParams,
   HostStatus,
   UiMeters,
@@ -51,6 +52,9 @@ export function createTauriBridge(): Bridge {
     updateCheckState: () => invoke("update_check_state"),
     installVbCable: () => invoke("install_vb_cable"),
     onCable: (cb) => sub<CableProgress>("vbcable", cb),
+    cableView: () => invoke("cable_view"),
+    tidyCableNow: () => invoke("tidy_cable_now"),
+    onCableView: (cb) => sub<CableView>("cable", cb),
     checkUpdatesNow: () => invoke("check_updates_now"),
     onMeters: (cb) => sub<UiMeters>("meters", cb),
     onStatus: (cb) => sub<HostStatus>("status", cb),

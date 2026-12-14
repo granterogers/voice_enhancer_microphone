@@ -30,6 +30,8 @@ pub struct Settings {
     /// "Hear yourself": how the monitor and playback sound, and the monitor's extra delay.
     pub listen_as: crate::callsim::ListenAs,
     pub monitor_delay_ms: u32,
+    /// Keep VB-CABLE named for Resona ("Resona Microphone") with its extra 16-channel device off.
+    pub tidy_cable: bool,
 }
 
 impl Default for Settings {
@@ -49,6 +51,7 @@ impl Default for Settings {
             suggest_speaker_mode: true,
             listen_as: crate::callsim::ListenAs::Direct,
             monitor_delay_ms: 0,
+            tidy_cable: true,
         }
     }
 }

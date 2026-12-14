@@ -12,6 +12,7 @@
 
   $effect(() => {
     void app.refreshDevices();
+    app.refreshCable();
   });
 
   function addRule() {
@@ -50,6 +51,16 @@
       ? "First check runs shortly after start-up."
       : "Automatic updates are off.";
   });
+  const cableLine = $derived.by(() => {
+    const c = app.cableView;
+    if (!c) return "";
+    if (c.busy) return "Updating VB-CABLE's names…";
+    if (c.error) return `Couldn't rename VB-CABLE: ${c.error}`;
+    if (c.tidy)
+      return "If a call app still lists “CABLE Output”, pick “Resona Microphone” there once.";
+    if (s.tidy_cable && c.needs_admin) return "Windows needs your permission to rename VB-CABLE.";
+    return "VB-CABLE keeps its own names: pick “CABLE Output” in call apps.";
+  });
   const presetName = (id: string) => app.presets.find((p) => p.id === id)?.name ?? id;
 </script>
 
@@ -80,6 +91,23 @@
       checked={s.suggest_speaker_mode}
       onchange={(v) => app.saveSettings({ suggest_speaker_mode: v })}
     />
+    {#if app.cableView?.installed}
+      <Toggle
+        id="set-cable"
+        label="Call apps show “Resona Microphone”"
+        hint="Renames VB-CABLE's microphone (normally “CABLE Output”) and switches off its unused 16-channel speaker. Turn off to give VB-CABLE its own names back."
+        checked={s.tidy_cable}
+        onchange={(v) => app.saveSettings({ tidy_cable: v })}
+      />
+      <div class="row">
+        <span class="muted small grow" role="status">{cableLine}</span>
+        {#if app.cableView.needs_admin && s.tidy_cable}
+          <button class="btn" disabled={app.cableView.busy} onclick={() => app.tidyCable()}
+            >Rename now</button
+          >
+        {/if}
+      </div>
+    {/if}
   </section>
 
   <section>

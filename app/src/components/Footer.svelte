@@ -11,7 +11,7 @@
   <span class="route" title="{s?.capture_name} → {s?.render_name || 'VB-CABLE missing'}">
     <Icon name="mic" size={14} />
     {s?.capture_name ?? "—"} →
-    {s?.render_name ? "your calls (CABLE Output)" : "VB-CABLE missing"}
+    {s?.render_name ? `your calls (${app.callMic})` : "VB-CABLE missing"}
   </span>
   {#if app.settings.advanced}
     <span title="Engine {fmtMs(s?.latency_ms ?? 0)} + device buffers {fmtMs(s?.io_latency_ms ?? 0)}"

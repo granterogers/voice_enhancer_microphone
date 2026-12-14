@@ -188,6 +188,21 @@ export interface Settings {
   suggest_speaker_mode: boolean;
   listen_as: ListenAs;
   monitor_delay_ms: number;
+  /** Keep VB-CABLE named "Resona Microphone", with its extra 16-channel device off. */
+  tidy_cable: boolean;
+}
+
+/** VB-CABLE as Windows lists it, and whether Resona has renamed it. */
+export interface CableView {
+  installed: boolean;
+  /** Renamed "Resona Microphone" / "Resona Internal", 16-channel device off. */
+  tidy: boolean;
+  /** Renaming needs Windows' permission (one admin prompt): offer a button. */
+  needs_admin: boolean;
+  busy: boolean;
+  /** What call apps call Resona's microphone. */
+  mic_name: string;
+  error: string | null;
 }
 
 /** A newer release: `ready` once it has been installed and takes effect at the next start. */

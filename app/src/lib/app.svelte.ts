@@ -7,6 +7,7 @@ import { applySimple, jsonEqual, simpleFromParams } from "./format";
 import { DEFAULT_SETTINGS } from "./mock-bridge";
 import type {
   CableProgress,
+  CableView,
   Endpoint,
   EngineParams,
   HostStatus,
@@ -64,6 +65,10 @@ class AppState {
   calibrations = $state(0);
   /** One-click VB-CABLE install progress; null until the user starts it. */
   cable = $state<CableProgress | null>(null);
+  /** VB-CABLE's names: "Resona Microphone" once tidied. */
+  cableView = $state<CableView | null>(null);
+  /** The microphone to pick in Teams / Zoom / Meet. */
+  callMic = $derived<string>(this.cableView?.mic_name ?? "CABLE Output");
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private pending: EngineParams | null = null;
   private flushing = false;
@@ -78,6 +83,17 @@ class AppState {
   );
   muted = $derived<boolean>(this.status?.manual_mute ?? false);
   bypass = $derived<boolean>(this.params.bypass_all);
+
+  refreshCable() {
+    this.bridge
+      ?.cableView()
+      .then((v) => (this.cableView = v))
+      .catch(() => {});
+  }
+
+  tidyCable() {
+    this.bridge?.tidyCableNow().catch((e) => this.notify(String(e)));
+  }
 
   installCable() {
     this.cable = { phase: "downloading", message: null };
@@ -102,7 +118,12 @@ class AppState {
         this.latestMeters = m;
         this.meters = m;
       });
-      bridge.onStatus((st) => (this.status = st));
+      bridge.onStatus((st) => {
+        // VB-CABLE came or went (installed outside Resona, say): read its names again.
+        if (this.status && st.vb_cable_missing !== this.status.vb_cable_missing)
+          this.refreshCable();
+        this.status = st;
+      });
       bridge.onParams((p, id) => {
         this.params = p;
         this.settings.active_preset = id;
@@ -110,6 +131,8 @@ class AppState {
       bridge.onUpdate((u) => (this.update = u));
       bridge.onUpdateCheck((c) => (this.updateCheck = c));
       bridge.onCable((p) => (this.cable = p));
+      bridge.onCableView((v) => (this.cableView = v));
+      this.refreshCable();
       bridge
         .updateCheckState()
         .then((c) => (this.updateCheck = c))
