@@ -252,6 +252,26 @@ jobs:
           name: Resona-Setup
           path: dist/Resona-Setup.exe
 
+  vbcable:
+    # The VB-CABLE tidy-up ("Resona Microphone") against the real driver, with this build.
+    name: VB-CABLE tidy-up (real driver, Windows)
+    needs: app-windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Resona-exe
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: Resona-Setup
+          path: dist
+      - name: Install VB-CABLE; tidy, restore, start-up and uninstall
+        shell: pwsh
+        run: ./scripts/vbcable-test.ps1 -Exe dist/Resona.exe -Setup dist/Resona-Setup.exe
+
   installer:
     # The one-line install (`irm .../install.ps1 | iex`) against the latest published release,
     # in both shells people paste it into (the Windows job tests it against this build).

@@ -51,16 +51,28 @@ pub fn friendly_app_name(image: &str) -> String {
     }
 }
 
-/// Is this render endpoint VB-CABLE's input ("CABLE Input (VB-Audio Virtual Cable)")?
+/// What Resona renames VB-CABLE's microphone ("CABLE Output") to — the mic call apps pick.
+pub const CABLE_MIC_NAME: &str = "Resona Microphone";
+/// What Resona renames VB-CABLE's playback side ("CABLE Input") to; Resona sends the cleaned
+/// voice there, so it's no use as speakers.
+pub const CABLE_LINK_NAME: &str = "Resona Internal";
+/// VB-CABLE's extra 16-channel playback device, which Resona turns off.
+pub const CABLE_EXTRA_NAME: &str = "CABLE In 16 Ch";
+
+/// Is this render endpoint VB-CABLE's input ("CABLE Input (VB-Audio Virtual Cable)", or
+/// "Resona Internal (VB-Audio Virtual Cable)" once Resona has renamed it)?
 pub fn is_vb_cable_render(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    n.contains("cable input") && (n.contains("vb-audio") || n.starts_with("cable input"))
+    (n.contains("cable input") && (n.contains("vb-audio") || n.starts_with("cable input")))
+        || (n.starts_with("resona internal") && n.contains("vb-audio"))
 }
 
-/// Is this capture endpoint VB-CABLE's output (what Teams/Zoom record from)?
+/// Is this capture endpoint VB-CABLE's output (what Teams/Zoom record from), under its own name
+/// or as "Resona Microphone"?
 pub fn is_vb_cable_capture(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    n.contains("cable output") && (n.contains("vb-audio") || n.starts_with("cable output"))
+    (n.contains("cable output") && (n.contains("vb-audio") || n.starts_with("cable output")))
+        || (n.starts_with("resona microphone") && n.contains("vb-audio"))
 }
 
 #[cfg(test)]
@@ -78,5 +90,15 @@ mod tests {
         assert!(is_vb_cable_render("CABLE Input (VB-Audio Virtual Cable)"));
         assert!(!is_vb_cable_render("Speakers (Realtek(R) Audio)"));
         assert!(is_vb_cable_capture("CABLE Output (VB-Audio Virtual Cable)"));
+        assert!(is_vb_cable_render(
+            "Resona Internal (VB-Audio Virtual Cable)"
+        ));
+        assert!(is_vb_cable_capture(
+            "Resona Microphone (VB-Audio Virtual Cable)"
+        ));
+        assert!(!is_vb_cable_render(
+            "CABLE In 16 Ch (VB-Audio Virtual Cable)"
+        ));
+        assert!(!is_vb_cable_capture("Resona Microphone"));
     }
 }

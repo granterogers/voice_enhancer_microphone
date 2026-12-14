@@ -15,3 +15,13 @@
     RMDir "$LOCALAPPDATA\Programs\Resona"
   ${EndIf}
 !macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  ; Give VB-CABLE its own names back ("CABLE Output", "CABLE Input", "CABLE In 16 Ch" on) so it
+  ; doesn't keep showing as "Resona Microphone" once Resona is gone. Not when the uninstaller only
+  ; runs as part of an update. Resona asks Windows for admin rights itself if it needs them.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --cable restore'
+  ${EndIf}
+!macroend

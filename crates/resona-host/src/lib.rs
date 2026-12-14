@@ -2,6 +2,7 @@
 //! ([`host::AudioHost`]), settings, presets, Wi-Fi rules, UI metering and diagnostics. It has no UI
 //! dependency, so all of it is tested on every OS.
 
+pub mod cable;
 pub mod callsim;
 pub mod demo;
 pub mod diagnostics;

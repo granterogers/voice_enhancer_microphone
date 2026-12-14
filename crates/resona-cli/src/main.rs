@@ -99,6 +99,12 @@ enum Cmd {
     },
     /// List audio devices (Windows) and whether VB-CABLE is installed.
     Devices,
+    /// VB-CABLE tidy-up (Windows): `status`, `tidy` (rename to "Resona Microphone", turn the
+    /// 16-channel device off) or `restore`. Exit 0 done, 3 not installed, 4 needs admin rights.
+    Cable {
+        #[arg(value_parser = ["status", "tidy", "restore"], default_value = "status")]
+        action: String,
+    },
     /// Print the built-in presets as JSON.
     Presets,
     /// Dump a per-block gate trace (CSV) for a WAV file (debugging).
@@ -341,6 +347,7 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Cmd::Devices => devices()?,
+        Cmd::Cable { action } => std::process::exit(cable(&action)?),
         Cmd::GateTrace {
             input,
             calibrate_secs,
@@ -445,6 +452,38 @@ fn devices() -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn cable(action: &str) -> anyhow::Result<i32> {
+    use resona_wasapi::win::{self, TidyOutcome};
+    let outcome = match action {
+        "tidy" => Some(win::tidy_vb_cable()?),
+        "restore" => Some(win::restore_vb_cable()?),
+        _ => None,
+    };
+    let s = win::cable_state()?;
+    println!(
+        "VB-CABLE installed: {}, named for Resona: {}",
+        s.installed, s.tidy
+    );
+    Ok(match outcome {
+        None | Some(TidyOutcome::Done) => 0,
+        Some(TidyOutcome::NotInstalled) => {
+            println!("VB-CABLE isn't installed");
+            3
+        }
+        Some(TidyOutcome::NeedsAdmin) => {
+            println!("Windows needs admin rights for this");
+            4
+        }
+    })
+}
+
+#[cfg(not(windows))]
+fn cable(_action: &str) -> anyhow::Result<i32> {
+    println!("VB-CABLE is Windows only.");
+    Ok(3)
 }
 
 #[cfg(not(windows))]

@@ -8,6 +8,7 @@
 //! * **control thread** — device-change notifications, stream (re)building, the "Live in"
 //!   session watcher and idle detection.
 
+mod cable;
 mod com;
 mod devices;
 mod notify;
@@ -17,6 +18,7 @@ mod sessions;
 mod stream;
 mod thread;
 
+pub use cable::{cable_state, restore_vb_cable, tidy_vb_cable, CableState, TidyOutcome};
 pub use devices::{capture_endpoints, render_endpoints, vb_cable_render};
 pub use player::run_player;
 pub use policy::{

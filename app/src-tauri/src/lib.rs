@@ -18,6 +18,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use update::UpdateInfo;
 
+mod cable;
 mod picker;
 mod update;
 mod vbcable;
@@ -264,6 +265,9 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
     if old.hotkey_mute != s.hotkey_mute || old.hotkey_bypass != s.hotkey_bypass {
         register_hotkeys(&app, &s);
     }
+    if old.tidy_cable != s.tidy_cable {
+        cable::apply(&app, s.tidy_cable, true);
+    }
     if old.autostart != s.autostart {
         let al = app.autolaunch();
         let r = if s.autostart {
@@ -379,7 +383,17 @@ fn install_vb_cable(app: AppHandle) {
                 });
             let _ = std::fs::remove_dir_all(&dir);
             match result {
-                Ok(vbcable::SetupResult::Closed) => say("finished", None),
+                Ok(vbcable::SetupResult::Closed) => {
+                    say("finished", None);
+                    let tidy = app
+                        .state::<AppState>()
+                        .inner
+                        .lock()
+                        .unwrap()
+                        .settings
+                        .tidy_cable;
+                    cable::after_install(&app, tidy);
+                }
                 Ok(vbcable::SetupResult::Declined) => say("declined", None),
                 Err(e) => {
                     log::warn!("VB-CABLE install failed: {e:#}");
@@ -390,6 +404,18 @@ fn install_vb_cable(app: AppHandle) {
             CABLE_BUSY.store(false, Ordering::Release);
         })
         .ok();
+}
+
+/// VB-CABLE as Settings shows it (read again from Windows).
+#[tauri::command]
+fn cable_view(app: AppHandle) -> cable::CableView {
+    app.state::<cable::Cable>().refresh(&app)
+}
+
+/// "Tidy up" on the banner / in Settings: rename VB-CABLE now, asking for admin rights if needed.
+#[tauri::command]
+fn tidy_cable_now(app: AppHandle) {
+    cable::apply(&app, true, true);
 }
 
 #[tauri::command]
@@ -790,6 +816,12 @@ pub fn self_test(args: &[String]) -> i32 {
     }
 }
 
+/// `resona --cable tidy|restore|status`: rename VB-CABLE for Resona or back (used by the
+/// uninstaller and the elevated helper). Exit codes in `resona_host::cable::exit`.
+pub fn cable_cli(args: &[String]) -> i32 {
+    cable::cli(args)
+}
+
 /// `resona --apply-update <exe>`: replace this exe with `<exe>` the way a background update does
 /// (used by the CI smoke test). Exit 0 on success.
 pub fn apply_update_cli(args: &[String]) -> i32 {
@@ -854,6 +886,7 @@ pub fn run() {
                 let _ = app.autolaunch().enable();
             }
             register_hotkeys(app.handle(), &settings);
+            let tidy_cable = settings.tidy_cable;
             host.set_listen(settings.listen_as, settings.monitor_delay_ms);
             app.manage(AppState {
                 host,
@@ -879,6 +912,10 @@ pub fn run() {
                     }),
                 },
             });
+            app.manage(cable::Cable::default());
+            if !demo {
+                cable::at_startup(app.handle(), tidy_cable);
+            }
             app.manage(picker::Picker::new(demo));
             picker::create(app.handle())?;
             build_tray(app.handle())?;
@@ -932,6 +969,8 @@ pub fn run() {
             restart_for_update,
             update_check_state,
             install_vb_cable,
+            cable_view,
+            tidy_cable_now,
             check_updates_now,
             picker::picker_state,
             picker::pick_input,

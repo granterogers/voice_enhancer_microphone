@@ -6,6 +6,9 @@ fn main() {
     if args.iter().any(|a| a == "--self-test") {
         std::process::exit(resona_app_lib::self_test(&args));
     }
+    if args.iter().any(|a| a == "--cable") {
+        std::process::exit(resona_app_lib::cable_cli(&args));
+    }
     if args.iter().any(|a| a == "--apply-update") {
         std::process::exit(resona_app_lib::apply_update_cli(&args));
     }

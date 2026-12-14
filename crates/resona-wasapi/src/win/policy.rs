@@ -21,8 +21,8 @@ use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 /// `CPolicyConfigClient`.
 const CLSID_POLICY_CONFIG: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
-/// Only `set_default_endpoint` is called; the methods before it are declared so the vtable slot
-/// is right (it is the 11th method after `IUnknown`'s three).
+/// `set_default_endpoint`, `set_property_value` and `set_endpoint_visibility` are called; the
+/// others are declared so every vtable slot is right.
 #[interface("f8679f50-850a-41cf-9c72-430f290290c8")]
 unsafe trait IPolicyConfig: IUnknown {
     unsafe fn get_mix_format(&self, id: PCWSTR, format: *mut *mut c_void) -> HRESULT;
@@ -67,13 +67,41 @@ unsafe trait IPolicyConfig: IUnknown {
     unsafe fn set_endpoint_visibility(&self, id: PCWSTR, visible: i32) -> HRESULT;
 }
 
+fn policy_config() -> windows_core::Result<IPolicyConfig> {
+    unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL) }
+}
+
+/// Set an endpoint property the way the Sound control panel does (e.g. its name).
+pub(crate) fn policy_set_property(
+    id: &str,
+    key: &PROPERTYKEY,
+    value: &mut windows::Win32::System::Com::StructuredStorage::PROPVARIANT,
+) -> windows_core::Result<()> {
+    let w = HSTRING::from(id);
+    let cfg = policy_config()?;
+    unsafe {
+        cfg.set_property_value(PCWSTR(w.as_ptr()), 0, key, value as *mut _ as *mut c_void)
+            .ok()
+    }
+}
+
+/// Turn an endpoint on or off (the Sound control panel's Enable / Disable).
+pub(crate) fn policy_set_visibility(id: &str, on: bool) -> windows_core::Result<()> {
+    let w = HSTRING::from(id);
+    let cfg = policy_config()?;
+    unsafe {
+        cfg.set_endpoint_visibility(PCWSTR(w.as_ptr()), on as i32)
+            .ok()
+    }
+}
+
 /// Make `id` the Windows default device for every role (console, multimedia and
 /// communications), so apps set to "Default" and to "Default communications" both follow it.
 pub fn set_default_device(id: &str) -> anyhow::Result<()> {
     let _com = ComGuard::mta()?;
     // Fails early (and clearly) for an unplugged or disabled device.
     device_by_id(id)?;
-    let cfg: IPolicyConfig = unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG, None, CLSCTX_ALL)? };
+    let cfg = policy_config()?;
     let w = HSTRING::from(id);
     for role in [eConsole, eMultimedia, eCommunications] {
         unsafe { cfg.set_default_endpoint(PCWSTR(w.as_ptr()), role).ok()? };
