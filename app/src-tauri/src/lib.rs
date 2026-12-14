@@ -478,7 +478,10 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                 }
                 if last_status.elapsed() >= Duration::from_secs(1) {
                     last_status = Instant::now();
-                    state.host.set_ui_visible(main_visible(&app));
+                    // Meters run while either window shows them (main window or tray card).
+                    state
+                        .host
+                        .set_ui_visible(main_visible(&app) || picker::is_open(&app));
                     let _ = app.emit("status", state.host.status());
                 }
                 if last_ssid.elapsed() >= Duration::from_secs(5) {

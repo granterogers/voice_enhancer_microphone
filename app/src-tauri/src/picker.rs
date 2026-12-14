@@ -100,7 +100,17 @@ pub fn show(app: &AppHandle) {
     let _ = w.show();
     let _ = w.set_focus();
     app.state::<Picker>().open.store(true, Ordering::Release);
+    // The card shows Resona's live meters: wake metering now rather than at the next 1 s tick.
+    let state = app.state::<AppState>();
+    state.host.set_ui_visible(true);
+    let _ = app.emit_to(LABEL, "status", state.host.status());
     let _ = app.emit_to(LABEL, "picker-opened", ());
+}
+
+/// The card is on screen (Resona keeps metering for it, as for the main window).
+pub fn is_open(app: &AppHandle) -> bool {
+    app.try_state::<Picker>()
+        .is_some_and(|p| p.open.load(Ordering::Acquire))
 }
 
 pub fn hide(app: &AppHandle) {

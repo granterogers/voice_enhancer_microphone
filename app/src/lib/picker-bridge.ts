@@ -2,8 +2,8 @@
 // Bridge: Tauri commands in the desktop app, a simulated set of devices in a plain browser
 // (dev server, Playwright, screenshots).
 
-import type { PickerLevels, PickerState } from "./types";
-import { isTauri, type Unlisten } from "./bridge";
+import type { HostStatus, PickerLevels, PickerState, UiMeters } from "./types";
+import { isTauri, type Bridge, type Unlisten } from "./bridge";
 
 export interface PickerBridge {
   readonly kind: "tauri" | "mock";
@@ -20,6 +20,9 @@ export interface PickerBridge {
   openMain(): Promise<void>;
   openSoundSettings(): Promise<void>;
   onLevels(cb: (l: PickerLevels) => void): Unlisten;
+  /** Resona's live meters (~30/s while the card is open) and gate state. */
+  onMeters(cb: (m: UiMeters) => void): Unlisten;
+  onStatus(cb: (s: HostStatus) => void): Unlisten;
   /** The picker was shown again (refresh: devices may have changed while it was hidden). */
   onOpened(cb: () => void): Unlisten;
 }
@@ -27,7 +30,10 @@ export interface PickerBridge {
 let cached: Promise<PickerBridge> | null = null;
 
 export function getPickerBridge(): Promise<PickerBridge> {
-  if (!cached) cached = isTauri() ? tauriPicker() : Promise.resolve(createMockPicker());
+  if (!cached)
+    cached = isTauri()
+      ? tauriPicker()
+      : import("./mock-bridge").then((m) => createMockPicker(m.createMockBridge()));
   return cached;
 }
 
@@ -58,6 +64,8 @@ async function tauriPicker(): Promise<PickerBridge> {
     openMain: () => invoke("picker_open_main"),
     openSoundSettings: () => invoke("open_url", { url: "ms-settings:sound" }),
     onLevels: (cb) => sub<PickerLevels>("picker-levels", cb),
+    onMeters: (cb) => sub<UiMeters>("meters", cb),
+    onStatus: (cb) => sub<HostStatus>("status", cb),
     onOpened: (cb) => sub<null>("picker-opened", () => cb()),
   };
 }
@@ -66,7 +74,8 @@ async function tauriPicker(): Promise<PickerBridge> {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-export function createMockPicker(): PickerBridge {
+/** `main` supplies the simulated meters and status (the main window's mock host). */
+export function createMockPicker(main: Bridge): PickerBridge {
   const vol: Record<string, { level: number; muted: boolean }> = {};
   const v = (id: string) => (vol[id] ??= { level: 0.8, muted: false });
   const s: PickerState = {
@@ -129,6 +138,8 @@ export function createMockPicker(): PickerBridge {
         if (h) clearInterval(h);
       };
     },
+    onMeters: (cb) => main.onMeters(cb),
+    onStatus: (cb) => main.onStatus(cb),
     onOpened: () => () => {},
   };
 }

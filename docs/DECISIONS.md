@@ -95,6 +95,7 @@ One line each: decision — reason. Newest at the bottom of each section.
   - Picking a real mic makes Resona follow the Windows default (clears its own mic choice); picking Resona pins Resona to the mic it was using, because Resona must never listen to CABLE Output (its own output). The mic volume slider always controls that real mic, never the cable.
   - A second web view (`picker.html`, same Svelte components, styles and capability as the main window) rather than a native menu: a native menu can't show levels or sliders. It is created hidden at start-up so opening it is instant, and sized to its content.
   - Level bars come from `IAudioMeterInformation`, read ~15×/s only while the card is open. Windows only meters devices some app has open, so idle mics show an empty bar (Resona's own mic and the cable always move).
+  - The card's top strip shows Resona's live state (Live / Auto-muted / Muted …) and the same "Your mic" / "What others hear" meters as the main window (owner's ask). Resona normally stops metering when its window is hidden to save CPU; the card counts as a visible window, so metering runs while it's open and stops when it closes.
   - Arrow keys move focus without switching devices; Enter/Space/click switches — arrowing past a mic must not move every call app to it.
 - npm 11 in CI — npm 10.9's arborist crashes ("reading 'edgesOut'") resolving this dependency set.
 - Playwright pinned to 1.63.0 — matches the preinstalled Chromium in the dev container; CI installs the same browser build.

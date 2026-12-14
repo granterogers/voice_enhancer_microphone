@@ -3,13 +3,32 @@
   // Left-click Resona's tray icon to open it; Esc or clicking elsewhere closes it.
   import { onMount } from "svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
+  import Meter from "../components/Meter.svelte";
   import Slider from "../components/Slider.svelte";
+  import { gateLabel } from "../lib/format";
   import { getPickerBridge, type PickerBridge } from "../lib/picker-bridge";
-  import type { DeviceKind, PickerDevice, PickerLevels, PickerState } from "../lib/types";
+  import type {
+    DeviceKind,
+    HostStatus,
+    PickerDevice,
+    PickerLevels,
+    PickerState,
+    UiMeters,
+  } from "../lib/types";
 
   let bridge: PickerBridge | null = null;
   let st = $state<PickerState | null>(null);
   let levels = $state<PickerLevels>({});
+  let meters = $state<UiMeters | null>(null);
+  let status = $state<HostStatus | null>(null);
+  const gate = $derived(meters?.gate ?? "muted");
+  const stateLabel = $derived(
+    status && !status.running
+      ? "Not running"
+      : meters
+        ? gateLabel(gate, status?.idle ?? false)
+        : "Starting…",
+  );
   let error = $state("");
   let busy = $state(false);
   let card: HTMLElement | undefined = $state();
@@ -94,6 +113,8 @@
       bridge = b;
       refresh();
       offs.push(b.onLevels((l) => (levels = l)));
+      offs.push(b.onMeters((m) => (meters = m)));
+      offs.push(b.onStatus((x) => (status = x)));
       offs.push(b.onOpened(() => refresh()));
     });
     // Devices come and go (a headset plugged in): re-read them while the picker has focus.
@@ -182,6 +203,29 @@
 {/snippet}
 
 <main class="picker" bind:this={card} aria-busy={busy}>
+  <section class="live" aria-labelledby="live-h">
+    <div class="head">
+      <h2 id="live-h">Resona</h2>
+      <span class="gate g-{gate}" class:idle={status?.idle} role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>{stateLabel}
+      </span>
+    </div>
+    <Meter
+      label="Your mic"
+      rmsDb={meters?.in_rms_db ?? -120}
+      peakDb={meters?.in_peak_db ?? -120}
+      compact
+      numbers={false}
+    />
+    <Meter
+      label="What others hear"
+      rmsDb={meters?.out_rms_db ?? -120}
+      peakDb={meters?.out_peak_db ?? -120}
+      compact
+      numbers={false}
+    />
+  </section>
+  <hr />
   {#if st}
     <section aria-labelledby="in-h">
       <h2 id="in-h">Microphone</h2>
@@ -227,6 +271,46 @@
   section {
     display: grid;
     gap: 4px;
+  }
+  .live {
+    gap: 8px;
+    padding: 0 4px;
+  }
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .head h2 {
+    margin: 0;
+  }
+  .gate {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    --c: var(--live);
+    color: var(--c);
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--c);
+  }
+  .g-ducked {
+    --c: var(--duck);
+  }
+  .g-muted,
+  .gate.idle {
+    --c: var(--text-3);
+  }
+  .gate.g-manual_mute {
+    --c: var(--manual);
+  }
+  .g-bypassed {
+    --c: var(--warn);
   }
   hr {
     border: 0;

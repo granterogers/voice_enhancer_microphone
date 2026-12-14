@@ -4,10 +4,10 @@ import { expect, test, type Page } from "@playwright/test";
 // The tray pop-up (picker.html) against its simulated devices: Shure MV7 is the default mic,
 // the laptop speakers the default output; VB-CABLE's output is listed first as "Resona".
 
-test.use({ viewport: { width: 340, height: 560 } });
+test.use({ viewport: { width: 340, height: 760 } });
 
-async function open(page: Page) {
-  await page.goto("/picker.html?still=1");
+async function open(page: Page, query = "") {
+  await page.goto(`/picker.html?still=1&state=open${query}`);
   await expect(page.getByRole("listbox", { name: "Microphone" })).toBeVisible();
 }
 
@@ -95,4 +95,21 @@ test("volume slider and mute", async ({ page }) => {
     "aria-pressed",
     "true",
   );
+});
+
+test("shows Resona's live state and both level meters", async ({ page }) => {
+  await open(page);
+  await expect(page.locator(".gate")).toHaveText("Live");
+  for (const name of ["Your mic level", "What others hear level"]) {
+    const m = page.getByRole("meter", { name });
+    await expect(m).toBeVisible();
+    await expect
+      .poll(async () => Number(await m.getAttribute("aria-valuenow")))
+      .toBeGreaterThan(-60);
+  }
+});
+
+test("a muted Resona says so in the card", async ({ page }) => {
+  await page.goto("/picker.html?still=1&state=manual_mute");
+  await expect(page.locator(".gate")).toHaveText("Muted");
 });
