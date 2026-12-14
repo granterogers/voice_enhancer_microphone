@@ -33,6 +33,8 @@ $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Resona'
 $legacyDir = Join-Path $env:LOCALAPPDATA 'Programs\Resona'
 $env:RESONA_DIR = $dir
+# Unattended: VB-Audio's setup window would wait for a click (scripts/vbcable-test.ps1 covers it).
+$env:RESONA_NO_CABLE = '1'
 if ($Portable) { $env:RESONA_PORTABLE = '1' } else { Remove-Item Env:RESONA_PORTABLE -ErrorAction SilentlyContinue }
 if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null } # absent on fresh runners
 

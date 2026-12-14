@@ -12,6 +12,9 @@
 #   -NoLaunch          / RESONA_NO_LAUNCH=1   install or update, but don't start Resona
 #   -Portable          / RESONA_PORTABLE=1    no installer: just put Resona.exe in the folder
 #   -InstallDir <path> / RESONA_DIR=<path>    install somewhere else
+#   -NoCable           / RESONA_NO_CABLE=1    don't set up VB-CABLE (normally, if it's missing,
+#                                             Windows asks for admin rights and VB-Audio's own
+#                                             setup opens: click Install Driver)
 #   -Uninstall                                remove Resona (your settings are kept):
 #     & ([scriptblock]::Create((irm https://granterogers.github.io/voice_enhancer_microphone/install.ps1))) -Uninstall
 #   -ReleaseDir <dir>  / RESONA_RELEASE_DIR   (testing) use Resona.exe / Resona-Setup.exe from a
@@ -23,6 +26,7 @@ param(
     [switch]$Uninstall,
     [switch]$NoLaunch,
     [switch]$Portable,
+    [switch]$NoCable,
     [string]$InstallDir,
     [string]$ReleaseDir
 )
@@ -30,7 +34,7 @@ param(
 # Everything runs in a child scope, so `irm | iex` doesn't leave settings (or the
 # error preference) behind in your PowerShell session, and errors never close the window.
 & {
-    param([bool]$Uninstall, [bool]$NoLaunch, [bool]$Portable, [string]$Dir, [string]$ReleaseDir)
+    param([bool]$Uninstall, [bool]$NoLaunch, [bool]$Portable, [bool]$NoCable, [string]$Dir, [string]$ReleaseDir)
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue' # the 5.1 progress bar makes downloads ~10x slower
 
@@ -224,7 +228,21 @@ param(
 
     $cable = @(Get-CimInstance -ClassName Win32_SoundDevice -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -like '*VB-Audio*' })
-    if ($cable.Count -eq 0) {
+    $skipCable = $NoCable -or ($env:RESONA_NO_CABLE -eq '1')
+    if ($cable.Count -eq 0 -and -not $skipCable) {
+        Write-Host ''
+        Write-Host 'Setting up VB-CABLE, the virtual microphone Teams, Zoom and Meet will use.'
+        Write-Host '  Click Yes when Windows asks, then "Install Driver" in VB-Audio''s setup.'
+        Write-Host '  (VB-CABLE is free donationware by VB-Audio Software: www.vb-cable.com)'
+        $c = Start-Process -FilePath $exe -ArgumentList '--cable', 'install' -PassThru -Wait
+        switch ($c.ExitCode) {
+            0 { Write-Host 'VB-CABLE is installed. Pick "Resona Microphone" as the microphone in your call app.' }
+            4 { Write-Host 'Skipped (Windows didn''t get admin rights). Click "Install VB-CABLE" in Resona to try again.' }
+            3 { Write-Host 'VB-CABLE wasn''t installed. Click "Install VB-CABLE" in Resona to try again; if it''s there after a restart, Resona picks it up.' }
+            default { Write-Host 'VB-CABLE could not be set up. Click "Install VB-CABLE" in Resona, or get it from https://vb-audio.com/Cable/.' }
+        }
+    }
+    elseif ($cable.Count -eq 0) {
         Write-Host ''
         Write-Host 'VB-CABLE was not found. Resona needs it to reach Teams, Zoom and Meet:'
         Write-Host '  click "Install VB-CABLE" in Resona (it opens VB-Audio''s own installer),'
@@ -245,4 +263,4 @@ param(
         Write-Host 'Resona is starting. Find it in the Start menu or the system tray.'
     }
     Write-Host 'Resona updates itself from GitHub from now on; there is nothing else to run.'
-} ([bool]$Uninstall) ([bool]$NoLaunch) ([bool]$Portable) $InstallDir $ReleaseDir
+} ([bool]$Uninstall) ([bool]$NoLaunch) ([bool]$Portable) ([bool]$NoCable) $InstallDir $ReleaseDir

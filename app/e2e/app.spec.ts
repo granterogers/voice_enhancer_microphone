@@ -66,21 +66,24 @@ test.describe("simple view", () => {
     );
   });
 
-  test("places are a keyboard radio group with explained choices", async ({ page }) => {
+  test("the main screen has no place picker, just the two sliders and Recalibrate", async ({
+    page,
+  }) => {
     await ready(page, "?state=open");
-    const places = page.getByRole("radiogroup", { name: "Where are you?" });
-    const quiet = places.getByRole("radio", { name: "Quiet room" });
-    await expect(quiet).toHaveAttribute("aria-checked", "true");
-    await expect(quiet).toHaveAccessibleDescription("Home or a quiet office");
-    await quiet.focus();
-    await page.keyboard.press("ArrowRight");
-    const busy = places.getByRole("radio", { name: "Busy place" });
-    await expect(busy).toHaveAttribute("aria-checked", "true");
-    await expect(busy).toBeFocused();
+    await expect(page.getByText("Where are you?")).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Quiet room" })).toHaveCount(0);
     await expect(page.getByRole("slider", { name: "Background noise removal" })).toBeVisible();
     await expect(page.getByRole("slider", { name: "Voice warmth" })).toBeVisible();
-    // The main screen has only the two everyday sliders.
     await expect(page.getByRole("slider")).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Recalibrate" })).toBeVisible();
+  });
+
+  test("Speaker mode left on with a headset offers to turn it off", async ({ page }) => {
+    await ready(page, "?preset=speaker&mic=%7Bmic-2%7D");
+    const banner = page.getByRole("status").filter({ hasText: "Speaker mode" });
+    await expect(banner).toContainText("You're on a headset");
+    await banner.getByRole("button", { name: "Turn it off" }).click();
+    await expect(banner).toHaveCount(0);
   });
 
   test("hear yourself works from the main screen", async ({ page }) => {

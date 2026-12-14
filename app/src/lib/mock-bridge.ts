@@ -114,6 +114,9 @@ export function createMockBridge(): Bridge {
     ...DEFAULT_SETTINGS,
     onboarded: q.get("onboarded") !== "0",
     advanced: q.get("advanced") === "1",
+    // ?preset=speaker&mic={mic-2}: Speaker mode left on with a headset ("Turn it off").
+    ...(q.get("preset") ? { active_preset: q.get("preset")! } : {}),
+    ...(q.get("mic") ? { capture_id: q.get("mic")! } : {}),
   };
   let muted = frozen === "manual_mute";
   let bypass = frozen === "bypassed";
