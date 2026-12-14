@@ -18,6 +18,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use update::UpdateInfo;
 
+mod picker;
 mod update;
 pub use update::wait_for_previous;
 
@@ -336,8 +337,8 @@ fn restart_for_update(app: AppHandle, state: State<'_, AppState>) -> R<()> {
 
 #[tauri::command]
 fn open_url(app: AppHandle, url: String) -> R<()> {
-    let privacy = url == "ms-settings:privacy-microphone";
-    if !privacy && !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
+    let settings_page = url == "ms-settings:privacy-microphone" || url == "ms-settings:sound";
+    if !settings_page && !URL_ALLOW.iter().any(|p| url.starts_with(p)) {
         return Err("URL not allowed".into());
     }
     app.opener().open_url(url, None::<&str>).map_err(e2s)
@@ -399,11 +400,24 @@ fn show_main(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Resona", true, None::<&str>)?;
+    let devices = MenuItem::with_id(
+        app,
+        "devices",
+        "Microphone and speakers…",
+        true,
+        None::<&str>,
+    )?;
     let mute = CheckMenuItem::with_id(app, "mute", "Mute microphone", true, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Resona", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[&open, &mute, &PredefinedMenuItem::separator(app)?, &quit],
+        &[
+            &open,
+            &devices,
+            &mute,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
     )?;
     *app.state::<AppState>().tray_mute.lock().unwrap() = Some(mute);
     let mut b = TrayIconBuilder::with_id("main")
@@ -412,6 +426,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "open" => show_main(app),
+            "devices" => picker::show(app),
             "mute" => toggle_mute(app),
             "quit" => {
                 app.state::<AppState>().host.shutdown();
@@ -426,7 +441,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = ev
             {
-                show_main(tray.app_handle());
+                // Left-click: the microphone and speaker picker (right-click: the menu).
+                picker::toggle(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -745,6 +761,8 @@ pub fn run() {
                     info: Mutex::new(None),
                 },
             });
+            app.manage(picker::Picker::new(demo));
+            picker::create(app.handle())?;
             build_tray(app.handle())?;
             spawn_pumps(app.handle().clone(), stop2.clone());
             if !start_hidden {
@@ -753,6 +771,9 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, ev| {
+            if window.label() != "main" {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 let app = window.app_handle();
                 let keep = app
@@ -791,6 +812,14 @@ pub fn run() {
             export_diagnostics,
             open_url,
             restart_for_update,
+            picker::picker_state,
+            picker::pick_input,
+            picker::pick_output,
+            picker::set_device_volume,
+            picker::set_device_mute,
+            picker::picker_fit,
+            picker::picker_hide,
+            picker::picker_open_main,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Resona")

@@ -27,6 +27,9 @@ Resona processes your voice **entirely on your computer**.
 * **Settings** (presets, devices, hotkeys, Wi-Fi rules) are stored locally in
   `%APPDATA%\app.resona.desktop\` (`settings.json`, `params.json`, `presets\`). Wi-Fi (SSID) rules read the current network name locally to
   switch presets; the name is never sent anywhere.
+* **The tray device picker** reads your devices' names, volume and a momentary level (a single
+  number, not audio) from Windows only while its card is open, and changes Windows' default
+  devices and volume only when you click. Nothing is stored or sent.
 * **Removing Resona:** Settings → Apps → Resona → Uninstall (tick *Delete the application data*
   to remove your settings too). For the portable exe: turn off *Start with Windows*, delete
   `Resona.exe`, and delete `%APPDATA%\app.resona.desktop`. Resona writes nothing beside the exe.

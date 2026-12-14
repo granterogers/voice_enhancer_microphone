@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod host;
 pub mod hotkey;
 pub mod meters;
+pub mod picker;
 pub mod presets;
 pub mod selftest;
 pub mod settings;

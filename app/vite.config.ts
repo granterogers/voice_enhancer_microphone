@@ -7,7 +7,12 @@ export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  build: { target: "es2022", sourcemap: false },
+  build: {
+    target: "es2022",
+    sourcemap: false,
+    // Two pages: the main window and the tray's microphone/speaker picker.
+    rollupOptions: { input: { main: "index.html", picker: "picker.html" } },
+  },
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
