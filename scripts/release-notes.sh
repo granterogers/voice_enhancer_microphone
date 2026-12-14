@@ -46,9 +46,10 @@ setup_sha="${SETUP_SHA256:-}"
 cat <<NOTE
 ### Install
 
-1. Install [VB-CABLE](https://vb-audio.com/Cable/) (free donationware) if you haven't already.
-2. Download **\`Resona-Setup.exe\`** below and run it: Next, Install, done. It installs for your
+1. Download **\`Resona-Setup.exe\`** below and run it: Next, Install, done. It installs for your
    Windows account only, so there's no admin prompt, and you can remove it from Settings → Apps.
+2. No [VB-CABLE](https://vb-cable.com) yet? Click **Install VB-CABLE** in Resona's setup: it
+   downloads VB-Audio's own package and opens their installer (VB-CABLE is donationware).
 3. Windows SmartScreen may warn about an unknown publisher because builds are not code-signed yet:
    choose **More info → Run anyway**.
 

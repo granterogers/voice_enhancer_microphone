@@ -1,5 +1,6 @@
 <script lang="ts">
   import { app } from "../lib/app.svelte";
+  import CableInstall from "./CableInstall.svelte";
   import Icon from "./Icon.svelte";
   import Meter from "./Meter.svelte";
   import MicProblem from "./MicProblem.svelte";
@@ -50,16 +51,15 @@
     {#if cableMissing}
       <p>
         Resona sends your cleaned-up voice through <strong>VB-CABLE</strong>, a free virtual audio
-        cable. Install it, restart if asked, then come back here.
+        cable. One click downloads it from VB-Audio and opens their installer.
       </p>
-      <div class="status warn" role="status">
+      <div class="status warn">
         <Icon name="alert" /> VB-CABLE isn't installed yet.
       </div>
+      <CableInstall />
       <div class="nav">
-        <button class="btn" onclick={() => app.bridge?.openUrl("https://vb-audio.com/Cable/")}
-          >Download VB-CABLE</button
-        >
-        <button class="btn primary" onclick={() => go(2)}>Continue</button>
+        <button class="btn ghost" onclick={() => go(0)}>Back</button>
+        <button class="btn" onclick={() => go(2)}>Continue</button>
       </div>
     {:else}
       <p>VB-CABLE is installed. Resona will play your processed voice into it.</p>

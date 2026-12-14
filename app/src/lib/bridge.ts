@@ -3,6 +3,7 @@
 // website demo) by a simulated host (mock-bridge.ts) so the whole UI can be exercised without audio.
 
 import type {
+  CableProgress,
   Endpoint,
   EngineParams,
   HostStatus,
@@ -12,6 +13,7 @@ import type {
   SimpleControls,
   Snapshot,
   UiMeters,
+  UpdateCheck,
   UpdateInfo,
 } from "./types";
 
@@ -43,6 +45,13 @@ export interface Bridge {
   openUrl(url: string): Promise<void>;
   /** Start the installed update now (only once `UpdateInfo.ready`). */
   restartForUpdate(): Promise<void>;
+  updateCheckState(): Promise<UpdateCheck>;
+  /** Download VB-CABLE from vb-audio.com and open VB-Audio's setup (progress: onCable). */
+  installVbCable(): Promise<void>;
+  onCable(cb: (p: CableProgress) => void): Unlisten;
+  /** Check GitHub for a newer release now (and install it in the background if found). */
+  checkUpdatesNow(): Promise<void>;
+  onUpdateCheck(cb: (c: UpdateCheck) => void): Unlisten;
   onMeters(cb: (m: UiMeters) => void): Unlisten;
   onStatus(cb: (s: HostStatus) => void): Unlisten;
   /** Params changed by the host (hotkey, tray, SSID rule). */

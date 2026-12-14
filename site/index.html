@@ -242,14 +242,6 @@
           <h2 id="setup-title">Set up in two minutes</h2>
           <ol class="steps">
             <li>
-              <h3>Install VB-CABLE</h3>
-              <p>
-                Download the free <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver, run its
-                installer as administrator and restart if asked. It gives Resona a virtual
-                microphone to speak into.
-              </p>
-            </li>
-            <li>
               <h3>Install Resona</h3>
               <p>
                 Run the installer from the download button: Next, Install, done. It installs for
@@ -267,7 +259,13 @@
             </li>
             <li>
               <h3>Pick your microphone</h3>
-              <p>Resona asks which real mic to use and measures your room for three seconds.</p>
+              <p>
+                Resona asks which real mic to use and measures your room for three seconds. If the
+                free <a href="https://vb-audio.com/Cable/">VB-CABLE</a> driver isn't installed yet,
+                click <strong>Install VB-CABLE</strong>: Resona downloads VB-Audio's own package and
+                opens their installer (say Yes to Windows, then Install Driver). It gives Resona a
+                virtual microphone to speak into.
+              </p>
             </li>
             <li>
               <h3>Choose "CABLE Output" in your call app</h3>
@@ -358,10 +356,11 @@
           <p>
             Resona processes your microphone on your PC and sends the result to VB-CABLE. Nothing
             else. There is no account, no analytics and no telemetry. The app's only network use is
-            keeping itself up to date: every few hours it checks GitHub for a new version and, if
-            there is one, downloads and installs it in the background. Turn off "Update
-            automatically" in Settings and it makes no network requests at all. Diagnostics you
-            export yourself contain settings and device names, never audio.
+            keeping itself up to date: every hour it checks GitHub for a new version and, if there
+            is one, downloads and installs it in the background. Turn off "Update automatically" in
+            Settings and it makes no network requests at all, apart from downloading VB-CABLE from
+            vb-audio.com if you click Install VB-CABLE. Diagnostics you export yourself contain
+            settings and device names, never audio.
           </p>
           <p>
             This website has no cookies or analytics. It asks the GitHub API for the latest release

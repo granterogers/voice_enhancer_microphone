@@ -22,6 +22,34 @@
     void app.saveSettings({ ssid_rules: rules });
     newSsid = "";
   }
+  /** "5 min ago" for the update line; refreshed every 30 s while Settings is open. */
+  let now = $state(Date.now());
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now()), 30_000);
+    return () => clearInterval(t);
+  });
+  function ago(secs: number | null): string {
+    if (secs == null) return "";
+    const m = Math.round((now / 1000 - secs) / 60);
+    if (m < 1) return "just now";
+    if (m < 60) return `${m} min ago`;
+    const h = Math.round(m / 60);
+    return h < 24 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
+  }
+  const updateLine = $derived.by(() => {
+    const c = app.updateCheck;
+    const u = app.update;
+    if (c.outcome === "checking") return "Checking GitHub for updates…";
+    if (u?.ready) return `Resona ${u.version} is installed and starts next time.`;
+    if (u) return `Resona ${u.version} is available.`;
+    if (c.outcome === "up_to_date")
+      return `You're up to date (Resona ${app.version}) · checked ${ago(c.checked_at)}.`;
+    if (c.outcome === "failed")
+      return `Couldn't reach GitHub (checked ${ago(c.checked_at)}). Resona tries again shortly.`;
+    return s.auto_update
+      ? "First check runs shortly after start-up."
+      : "Automatic updates are off.";
+  });
   const presetName = (id: string) => app.presets.find((p) => p.id === id)?.name ?? id;
 </script>
 
@@ -138,10 +166,22 @@
     <Toggle
       id="set-updates"
       label="Update automatically"
-      hint="Checks GitHub every few hours and installs new versions in the background. Nothing about you or your audio is sent."
+      hint="Checks GitHub every hour for the latest release and installs it in the background; Resona switches to it when you're not in a call. Nothing about you or your audio is sent."
       checked={s.auto_update}
       onchange={(v) => app.saveSettings({ auto_update: v })}
     />
+    <div class="row update">
+      <span class="muted small grow" role="status">{updateLine}</span>
+      {#if app.update?.ready}
+        <button class="btn" onclick={() => app.bridge?.restartForUpdate()}>Restart now</button>
+      {:else}
+        <button
+          class="btn"
+          disabled={app.updateCheck.outcome === "checking"}
+          onclick={() => app.bridge?.checkUpdatesNow()}>Check now</button
+        >
+      {/if}
+    </div>
     <div class="row">
       <button
         class="btn"
@@ -196,6 +236,9 @@
     display: grid;
     gap: 6px;
   }
+  .field select {
+    width: 100%;
+  }
   .field label {
     font-weight: 500;
   }
@@ -206,8 +249,10 @@
     flex-wrap: wrap;
   }
   .row input {
-    flex: 1;
-    min-width: 120px;
+    flex: 1 1 120px;
+  }
+  .row select {
+    flex: 1 1 100px;
   }
   .muted {
     margin: 0;
@@ -235,5 +280,6 @@
   }
   .grow {
     flex: 1;
+    min-width: 0;
   }
 </style>

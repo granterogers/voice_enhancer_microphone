@@ -95,7 +95,7 @@ pub fn version_newer(a: &str, b: &str) -> bool {
     parse(a) > parse(b)
 }
 
-fn agent(timeout: Duration) -> anyhow::Result<ureq::Agent> {
+pub(crate) fn agent(timeout: Duration) -> anyhow::Result<ureq::Agent> {
     let tls = native_tls::TlsConnector::new()?;
     Ok(ureq::AgentBuilder::new()
         .tls_connector(Arc::new(tls))
@@ -117,7 +117,7 @@ pub fn check() -> anyhow::Result<Option<Release>> {
     Ok(version_newer(&r.version, VERSION).then_some(r))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

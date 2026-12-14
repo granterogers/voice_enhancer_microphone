@@ -20,13 +20,15 @@ use update::UpdateInfo;
 
 mod picker;
 mod update;
+mod vbcable;
 pub use update::wait_for_previous;
 
 const VERSION: &str = update::VERSION;
 /// First update check after start-up, then the interval between checks (and after a failure).
-const UPDATE_FIRST: Duration = Duration::from_secs(90);
-const UPDATE_EVERY: Duration = Duration::from_secs(6 * 3600);
-const UPDATE_RETRY: Duration = Duration::from_secs(3600);
+/// Hourly stays far inside GitHub's 60 unauthenticated API requests per hour per address.
+const UPDATE_FIRST: Duration = Duration::from_secs(20);
+const UPDATE_EVERY: Duration = Duration::from_secs(3600);
+const UPDATE_RETRY: Duration = Duration::from_secs(15 * 60);
 /// An installed update restarts the app by itself only after this long with Resona in the tray
 /// and no call app using its microphone.
 const QUIET_BEFORE_RESTART: Duration = Duration::from_secs(120);
@@ -61,6 +63,25 @@ struct Updater {
     failed: AtomicBool,
     restarting: AtomicBool,
     info: Mutex<Option<UpdateInfo>>,
+    /// "Check now" in Settings: run a cycle at the next pump tick, whatever the schedule.
+    check_now: AtomicBool,
+    last: Mutex<UpdateCheck>,
+}
+
+/// The latest update check, for the line under "Update automatically" in Settings.
+#[derive(Serialize, Clone)]
+struct UpdateCheck {
+    /// Unix time (seconds) the last check finished; `None` before the first.
+    checked_at: Option<u64>,
+    /// `never`, `checking`, `up_to_date`, `found` (see the `update` event) or `failed`.
+    outcome: &'static str,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[derive(Serialize)]
@@ -325,6 +346,63 @@ fn export_diagnostics(app: AppHandle, state: State<'_, AppState>) -> R<String> {
     Ok(path.display().to_string())
 }
 
+/// One VB-CABLE install at a time.
+static CABLE_BUSY: AtomicBool = AtomicBool::new(false);
+
+#[derive(Serialize, Clone)]
+struct CableProgress {
+    /// `downloading`, `installer` (VB-Audio's setup is open), `finished`, `declined` or `failed`.
+    phase: &'static str,
+    message: Option<String>,
+}
+
+/// "Install VB-CABLE": fetch VB-Audio's pack from vb-audio.com, check it, open its setup.
+/// Progress arrives as `vbcable` events; Resona picks the cable up by itself once installed.
+#[tauri::command]
+fn install_vb_cable(app: AppHandle) {
+    if CABLE_BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("resona-vbcable".into())
+        .spawn(move || {
+            let say = |phase: &'static str, message: Option<String>| {
+                let _ = app.emit("vbcable", CableProgress { phase, message });
+            };
+            say("downloading", None);
+            let dir = vbcable::work_dir();
+            let result = vbcable::download()
+                .and_then(|bytes| vbcable::unpack(&bytes, &dir))
+                .and_then(|setup| {
+                    say("installer", None);
+                    vbcable::run_setup(&setup)
+                });
+            let _ = std::fs::remove_dir_all(&dir);
+            match result {
+                Ok(vbcable::SetupResult::Closed) => say("finished", None),
+                Ok(vbcable::SetupResult::Declined) => say("declined", None),
+                Err(e) => {
+                    log::warn!("VB-CABLE install failed: {e:#}");
+                    say("failed", Some(format!("{e:#}")));
+                }
+            }
+            let _ = app.emit("status", app.state::<AppState>().host.status());
+            CABLE_BUSY.store(false, Ordering::Release);
+        })
+        .ok();
+}
+
+#[tauri::command]
+fn update_check_state(state: State<'_, AppState>) -> UpdateCheck {
+    state.updater.last.lock().unwrap().clone()
+}
+
+/// "Check now" in Settings (works with automatic updates off too: the user asked).
+#[tauri::command]
+fn check_updates_now(state: State<'_, AppState>) {
+    state.updater.check_now.store(true, Ordering::Release);
+}
+
 /// "Restart now" on the update banner: start the installed version and exit.
 #[tauri::command]
 fn restart_for_update(app: AppHandle, state: State<'_, AppState>) -> R<()> {
@@ -525,10 +603,11 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                     next_update = next_update.min(Instant::now() + UPDATE_RETRY);
                 }
                 let auto_update = state.inner.lock().unwrap().settings.auto_update;
-                if auto_update
-                    && Instant::now() >= next_update
+                let manual = state.updater.check_now.load(Ordering::Acquire);
+                if (manual || (auto_update && Instant::now() >= next_update))
                     && !state.updater.busy.swap(true, Ordering::AcqRel)
                 {
+                    state.updater.check_now.store(false, Ordering::Release);
                     next_update = Instant::now() + UPDATE_EVERY;
                     let app2 = app.clone();
                     std::thread::Builder::new()
@@ -573,8 +652,27 @@ fn run_update(app: &AppHandle) {
         *u.info.lock().unwrap() = Some(info.clone());
         let _ = app.emit("update", info);
     };
+    let report = |outcome: &'static str| {
+        let c = UpdateCheck {
+            checked_at: if outcome == "checking" {
+                u.last.lock().unwrap().checked_at
+            } else {
+                Some(unix_now())
+            },
+            outcome,
+        };
+        *u.last.lock().unwrap() = c.clone();
+        let _ = app.emit("update-check", c);
+    };
+    report("checking");
     let already = u.info.lock().unwrap().clone();
-    match update::check() {
+    let result = update::check();
+    report(match &result {
+        Ok(Some(_)) => "found",
+        Ok(None) => "up_to_date",
+        Err(_) => "failed",
+    });
+    match result {
         Ok(Some(r))
             if already
                 .as_ref()
@@ -762,6 +860,11 @@ pub fn run() {
                     failed: AtomicBool::new(false),
                     restarting: AtomicBool::new(false),
                     info: Mutex::new(None),
+                    check_now: AtomicBool::new(false),
+                    last: Mutex::new(UpdateCheck {
+                        checked_at: None,
+                        outcome: "never",
+                    }),
                 },
             });
             app.manage(picker::Picker::new(demo));
@@ -815,6 +918,9 @@ pub fn run() {
             export_diagnostics,
             open_url,
             restart_for_update,
+            update_check_state,
+            install_vb_cable,
+            check_updates_now,
             picker::picker_state,
             picker::pick_input,
             picker::pick_output,

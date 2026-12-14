@@ -33,17 +33,21 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   and to pick your Windows microphone and speakers or headphones, with a level bar per device
   and volume and mute for both.
 * **Private** — no audio leaves your PC, no account, no telemetry ([privacy](docs/PRIVACY.md)).
-* **Keeps itself up to date** — checks GitHub every few hours and installs new versions in the
-  background; it restarts only when you're not in a call (Settings → *Update automatically*).
+* **Keeps itself up to date** — checks GitHub for the latest release shortly after start-up and
+  every hour, installs it in the background and switches over only when you're not in a call
+  (Settings → *Update automatically*, with the last check and a *Check now* button).
 
 ## Install
 
-1. Install **[VB-CABLE](https://vb-audio.com/Cable/)** (free donationware virtual audio cable).
-2. Download **`Resona-Setup.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
+1. Download **`Resona-Setup.exe`** from [Releases](https://github.com/granterogers/voice_enhancer_microphone/releases/latest)
    and run it: Next, Install, done. It installs for your Windows account only (no admin prompt)
    into `%LOCALAPPDATA%\Resona`, adds Resona to the Start menu and to **Settings → Apps**, and
    starts it.
-3. Follow the 1-minute setup, then choose **CABLE Output (VB-Audio Virtual Cable)** as the
+2. Follow the 1-minute setup. If [VB-CABLE](https://vb-cable.com) (free donationware virtual
+   audio cable by VB-Audio) isn't installed yet, click **Install VB-CABLE**: Resona downloads
+   VB-Audio's own package from vb-audio.com, checks it, and opens VB-Audio's installer — say
+   *Yes* to Windows, click *Install Driver*.
+3. Choose **CABLE Output (VB-Audio Virtual Cable)** as the
    microphone in your call app.
 
 **One command instead** (PowerShell, no admin, no clicks): the same install, run silently.

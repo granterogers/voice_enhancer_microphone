@@ -189,6 +189,19 @@ export interface Settings {
 }
 
 /** A newer release: `ready` once it has been installed and takes effect at the next start. */
+/** One-click VB-CABLE install progress (VB-Audio's own setup does the installing). */
+export interface CableProgress {
+  phase: "downloading" | "installer" | "finished" | "declined" | "failed";
+  message: string | null;
+}
+
+/** The background updater's latest check (Settings → Update automatically). */
+export interface UpdateCheck {
+  /** Unix seconds the last check finished; null before the first. */
+  checked_at: number | null;
+  outcome: "never" | "checking" | "up_to_date" | "found" | "failed";
+}
+
 export interface UpdateInfo {
   version: string;
   ready: boolean;
