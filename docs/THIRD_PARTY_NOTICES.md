@@ -16,8 +16,43 @@ No GPL/AGPL code is included (enforced in CI by `cargo deny check licenses`).
 
 **VB-CABLE** Virtual Audio Device by VB-Audio Software (Vincent Burel) —
 <https://vb-audio.com/Cable/>. VB-CABLE is **donationware**: it is free to use, and if you find it
-useful please support its author at vb-audio.com. Resona does not bundle or redistribute VB-CABLE;
-it links you to the official download.
+useful please support its author at vb-audio.com. Resona does not bundle or redistribute VB-CABLE.
+Its **Install VB-CABLE** button downloads VB-Audio's unmodified driver pack from vb-audio.com on
+your click (checked against a pinned SHA-256) and opens VB-Audio's own installer, where you accept
+VB-Audio's licence and click *Install Driver*. Origin: www.vb-cable.com. VB-CABLE is a
+donationware, all participations are welcome.
+
+## Tray device picker
+
+The tray picker's way of switching the Windows default devices (the undocumented
+`IPolicyConfig` COM interface, set for all three roles) and its pop-up behaviour (bottom-right of
+the work area, hide when it loses focus, ignore the tray click that closed it) are adapted from
+[fluent-sound-switcher](https://github.com/Leocadio94/fluent-sound-switcher), used under the MIT
+licence (`crates/resona-wasapi/src/win/policy.rs`, `app/src-tauri/src/picker.rs`):
+
+```
+MIT License
+
+Copyright (c) 2026 Gabriel Leocadio
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## Rust crates
 

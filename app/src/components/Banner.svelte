@@ -1,8 +1,8 @@
 <script lang="ts">
   import { app } from "../lib/app.svelte";
+  import CableInstall from "./CableInstall.svelte";
   import Icon from "./Icon.svelte";
 
-  const cableUrl = "https://vb-audio.com/Cable/";
   const releasesUrl = "https://github.com/granterogers/voice_enhancer_microphone/releases/latest";
   const mic = $derived(app.devices.find((d) => d.id === app.settings.capture_id));
   // Without a headset the call app hears our output through the speakers; Speaker mode keeps its
@@ -22,7 +22,7 @@
     <div>
       <strong>VB-CABLE isn't installed.</strong>
       Resona needs this free virtual cable to reach Teams, Zoom and Meet.
-      <button class="link" onclick={() => app.bridge?.openUrl(cableUrl)}>Get VB-CABLE</button>
+      <div class="install"><CableInstall compact /></div>
     </div>
   </div>
 {:else if app.status?.mic_silent}
@@ -87,6 +87,9 @@
   }
   .banner div {
     color: var(--text);
+  }
+  .install {
+    margin-top: 8px;
   }
   .banner.info {
     background: rgba(91, 140, 255, 0.08);

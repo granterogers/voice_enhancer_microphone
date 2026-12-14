@@ -6,11 +6,13 @@
 //   ?cable=0                                            simulate VB-CABLE missing
 //   ?idle=1                                             no app is reading the mic
 //   ?micsilent=1                                        the mic sends pure silence (privacy block)
+//   ?long=1                                             very long device/network names and paths
 
 import type { Bridge, Unlisten } from "./bridge";
 import defaults from "./defaults.json";
 import { applySimple } from "./format";
 import type {
+  CableProgress,
   Endpoint,
   EngineParams,
   GateState,
@@ -20,6 +22,7 @@ import type {
   Settings,
   Snapshot,
   UiMeters,
+  UpdateCheck,
   UpdateInfo,
 } from "./types";
 
@@ -42,7 +45,20 @@ export const DEFAULT_SETTINGS: Settings = {
   suggest_speaker_mode: true,
 };
 
+const LONG =
+  typeof location !== "undefined" && new URLSearchParams(location.search).get("long") === "1";
+
 const DEVICES: Endpoint[] = [
+  ...(LONG
+    ? [
+        {
+          id: "{mic-long}",
+          name: "Headset Microphone (Jabra Evolve2 65 Hands-Free AG Audio with a very long driver name)",
+          is_default: false,
+          is_headphones: true,
+        },
+      ]
+    : []),
   { id: "{mic-1}", name: "Microphone (Shure MV7)", is_default: true, is_headphones: false },
   {
     id: "{mic-2}",
@@ -102,7 +118,10 @@ export function createMockBridge(): Bridge {
   let monitor = false;
   let recording: HostStatus["recording"] = "idle";
   let calib: HostStatus["calibration"] = "idle";
-  const cableMissing = q.get("cable") === "0";
+  let cableMissing = q.get("cable") === "0";
+  const cableCbs = new Set<(p: CableProgress) => void>();
+  // ?cablefail=1: the download check fails (shows the fallback link).
+  const cableFail = q.get("cablefail") === "1";
   const idle = q.get("idle") === "1";
   const micSilent = q.get("micsilent") === "1";
   // ?update=0.9.0 (found, not installed) or ?update=0.9.0-ready (installed, restart pending).
@@ -111,6 +130,11 @@ export function createMockBridge(): Bridge {
     ? { version: updateQ.replace(/-ready$/, ""), ready: updateQ.endsWith("-ready") }
     : null;
   const meterCbs = new Set<(m: UiMeters) => void>();
+  const checkCbs = new Set<(c: UpdateCheck) => void>();
+  let lastCheck: UpdateCheck = {
+    checked_at: Math.floor(Date.now() / 1000) - 25 * 60,
+    outcome: "up_to_date",
+  };
   const statusCbs = new Set<(s: HostStatus) => void>();
   const paramCbs = new Set<(p: EngineParams, id: string) => void>();
   const gate = new MockGate();
@@ -150,7 +174,7 @@ export function createMockBridge(): Bridge {
     ml_decision: "worker (inline p99 5.8 ms > 3 ms)",
     denoiser: params.denoiser,
     rebuilding: false,
-    ssid: "Home-5G",
+    ssid: LONG ? "Some-Company-Guest-Network-5GHz-Building-B-Floor-3-East-Wing" : "Home-5G",
     recording,
     monitor,
     listen_as: settings.listen_as,
@@ -333,13 +357,48 @@ export function createMockBridge(): Bridge {
       pushStatus();
     },
     async exportDiagnostics() {
-      return "C:\\Users\\you\\Desktop\\resona-diagnostics.json";
+      return LONG
+        ? "C:\\Users\\a.very.long.windows.account.name\\OneDrive - Some Company Name\\Downloads\\resona-diagnostics-2026-12-14T09-30-00.json"
+        : "C:\\Users\\you\\Desktop\\resona-diagnostics.json";
     },
     async openUrl(url) {
       window.open(url, "_blank", "noopener");
     },
     async restartForUpdate() {
       location.reload();
+    },
+    async installVbCable() {
+      const say = (phase: CableProgress["phase"], message: string | null = null) =>
+        cableCbs.forEach((cb) => cb({ phase, message }));
+      say("downloading");
+      await wait(500);
+      if (cableFail) {
+        say("failed", "the download from vb-audio.com isn't the expected VB-CABLE pack");
+        return;
+      }
+      say("installer");
+      await wait(900);
+      cableMissing = false;
+      say("finished");
+      pushStatus();
+    },
+    onCable(cb): Unlisten {
+      cableCbs.add(cb);
+      return () => cableCbs.delete(cb);
+    },
+    async updateCheckState() {
+      return { ...lastCheck };
+    },
+    async checkUpdatesNow() {
+      lastCheck = { checked_at: lastCheck.checked_at, outcome: "checking" };
+      checkCbs.forEach((cb) => cb({ ...lastCheck }));
+      await wait(600);
+      lastCheck = { checked_at: Math.floor(Date.now() / 1000), outcome: "up_to_date" };
+      checkCbs.forEach((cb) => cb({ ...lastCheck }));
+    },
+    onUpdateCheck(cb): Unlisten {
+      checkCbs.add(cb);
+      return () => checkCbs.delete(cb);
     },
     onMeters(cb): Unlisten {
       meterCbs.add(cb);

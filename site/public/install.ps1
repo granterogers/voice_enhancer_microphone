@@ -227,7 +227,8 @@ param(
     if ($cable.Count -eq 0) {
         Write-Host ''
         Write-Host 'VB-CABLE was not found. Resona needs it to reach Teams, Zoom and Meet:'
-        Write-Host '  install it from https://vb-audio.com/Cable/ (free), then restart Resona.'
+        Write-Host '  click "Install VB-CABLE" in Resona (it opens VB-Audio''s own installer),'
+        Write-Host '  or get it from https://vb-audio.com/Cable/ (free donationware).'
     }
 
     $others = @(Get-Process -Name Resona -ErrorAction SilentlyContinue |

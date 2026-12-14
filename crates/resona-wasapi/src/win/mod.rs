@@ -12,12 +12,17 @@ mod com;
 mod devices;
 mod notify;
 mod player;
+mod policy;
 mod sessions;
 mod stream;
 mod thread;
 
 pub use devices::{capture_endpoints, render_endpoints, vb_cable_render};
 pub use player::run_player;
+pub use policy::{
+    default_capture_id, default_render_id, device_peaks, device_volume, set_default_device,
+    set_device_mute, set_device_volume,
+};
 pub use sessions::live_sessions;
 
 use crate::idle::IdleTracker;

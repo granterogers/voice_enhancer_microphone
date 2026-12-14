@@ -6,6 +6,7 @@ import defaults from "./defaults.json";
 import { applySimple, jsonEqual, simpleFromParams } from "./format";
 import { DEFAULT_SETTINGS } from "./mock-bridge";
 import type {
+  CableProgress,
   Endpoint,
   EngineParams,
   HostStatus,
@@ -14,6 +15,7 @@ import type {
   Settings,
   SimpleControls,
   UiMeters,
+  UpdateCheck,
   UpdateInfo,
 } from "./types";
 
@@ -57,6 +59,9 @@ class AppState {
   toast = $state<string | null>(null);
   /** A newer release the background updater found or installed. */
   update = $state<UpdateInfo | null>(null);
+  updateCheck = $state<UpdateCheck>({ checked_at: null, outcome: "never" });
+  /** One-click VB-CABLE install progress; null until the user starts it. */
+  cable = $state<CableProgress | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private pending: EngineParams | null = null;
   private flushing = false;
@@ -71,6 +76,13 @@ class AppState {
   );
   muted = $derived<boolean>(this.status?.manual_mute ?? false);
   bypass = $derived<boolean>(this.params.bypass_all);
+
+  installCable() {
+    this.cable = { phase: "downloading", message: null };
+    this.bridge?.installVbCable().catch((e) => {
+      this.cable = { phase: "failed", message: String(e) };
+    });
+  }
 
   async init(bridge: Bridge) {
     this.bridge = bridge;
@@ -94,6 +106,12 @@ class AppState {
         this.settings.active_preset = id;
       });
       bridge.onUpdate((u) => (this.update = u));
+      bridge.onUpdateCheck((c) => (this.updateCheck = c));
+      bridge.onCable((p) => (this.cable = p));
+      bridge
+        .updateCheckState()
+        .then((c) => (this.updateCheck = c))
+        .catch(() => {});
       this.ready = true;
     } catch (e) {
       this.error = String(e);

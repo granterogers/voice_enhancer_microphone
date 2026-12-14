@@ -189,6 +189,19 @@ export interface Settings {
 }
 
 /** A newer release: `ready` once it has been installed and takes effect at the next start. */
+/** One-click VB-CABLE install progress (VB-Audio's own setup does the installing). */
+export interface CableProgress {
+  phase: "downloading" | "installer" | "finished" | "declined" | "failed";
+  message: string | null;
+}
+
+/** The background updater's latest check (Settings → Update automatically). */
+export interface UpdateCheck {
+  /** Unix seconds the last check finished; null before the first. */
+  checked_at: number | null;
+  outcome: "never" | "checking" | "up_to_date" | "found" | "failed";
+}
+
 export interface UpdateInfo {
   version: string;
   ready: boolean;
@@ -205,3 +218,35 @@ export interface Snapshot {
   latency: LatencyReport;
   update: UpdateInfo | null;
 }
+
+// ---- Tray device picker (mirrors resona_host::picker) ----
+
+export type DeviceKind = "resona" | "mic" | "headset" | "speakers" | "headphones";
+
+export interface PickerDevice {
+  id: string;
+  /** Short hardware name ("Shure MV7"), or "Resona (cleaned voice)" for VB-CABLE's output. */
+  name: string;
+  kind: DeviceKind;
+  /** The current Windows default for this direction. */
+  is_default: boolean;
+}
+
+export interface VolumeState {
+  device_id: string;
+  device_name: string;
+  /** Windows' own volume scalar, 0..1. */
+  level: number;
+  muted: boolean;
+}
+
+export interface PickerState {
+  inputs: PickerDevice[];
+  outputs: PickerDevice[];
+  /** The real microphone's volume (never VB-CABLE's). */
+  input_volume: VolumeState | null;
+  output_volume: VolumeState | null;
+}
+
+/** Device id → current peak level 0..1 (Windows only meters devices some app has open). */
+export type PickerLevels = Record<string, number>;

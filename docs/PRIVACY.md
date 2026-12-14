@@ -5,14 +5,18 @@ Resona processes your voice **entirely on your computer**.
 * **No audio ever leaves the machine.** Capture, noise removal, voice detection and the voice
   chain all run locally. There is no cloud processing and no account.
 * **No telemetry, analytics or crash reporting.**
-* **Automatic updates are the only network use.** With *Update automatically* on (the default;
-  Settings → Privacy), Resona asks GitHub for the latest release about 90 seconds after it starts
-  and every 6 hours after that. When there's a newer version it downloads `Resona.exe` from this
+* **Network use is limited to updates and, if you ask for it, VB-CABLE.** With *Update
+  automatically* on (the default; Settings → Privacy), Resona asks GitHub for the latest release
+  about 20 seconds after it starts and every hour after that (and when you press *Check now*). When there's a newer version it downloads `Resona.exe` from this
   project's GitHub Releases. These requests send nothing about you beyond what any HTTPS request
   carries (IP address, a generic `Resona-update-check` user agent). The download is checked
   against the SHA-256 in the release notes and must pass its own self-test before it replaces
   the app. Turn the setting off and Resona makes no network requests at all.
   Downloads are staged in `%LOCALAPPDATA%\app.resona.desktop\update\` and removed afterwards.
+* **Install VB-CABLE** (only when you click it) downloads VB-Audio's driver pack from
+  `download.vb-audio.com` with a generic `Resona-vbcable-install` user agent, checks its SHA-256,
+  unpacks it to `%TEMP%\Resona-VBCABLE\` and opens VB-Audio's own installer; the folder is
+  deleted when the installer closes.
 * **Installing.** `Resona-Setup.exe` makes no network requests, except on a PC without Microsoft
   Edge WebView2 (it's part of Windows 11), where it fetches Microsoft's WebView2 installer. The
   one-line installer (`install.ps1`) asks GitHub's release API for the latest release and downloads
@@ -27,6 +31,9 @@ Resona processes your voice **entirely on your computer**.
 * **Settings** (presets, devices, hotkeys, Wi-Fi rules) are stored locally in
   `%APPDATA%\app.resona.desktop\` (`settings.json`, `params.json`, `presets\`). Wi-Fi (SSID) rules read the current network name locally to
   switch presets; the name is never sent anywhere.
+* **The tray device picker** reads your devices' names, volume and a momentary level (a single
+  number, not audio) from Windows only while its card is open, and changes Windows' default
+  devices and volume only when you click. Nothing is stored or sent.
 * **Removing Resona:** Settings → Apps → Resona → Uninstall (tick *Delete the application data*
   to remove your settings too). For the portable exe: turn off *Start with Windows*, delete
   `Resona.exe`, and delete `%APPDATA%\app.resona.desktop`. Resona writes nothing beside the exe.

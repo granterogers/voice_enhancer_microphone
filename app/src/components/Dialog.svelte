@@ -84,9 +84,17 @@
   }
   .body {
     overflow-y: auto;
+    /* Never scroll sideways: one column that may shrink below its content's natural width, so
+       long device names, network names and file paths wrap or shorten instead. */
+    overflow-x: hidden;
     padding: 8px 20px 16px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    overflow-wrap: anywhere;
+  }
+  .body > :global(*) {
+    min-width: 0;
   }
   .foot {
     display: flex;

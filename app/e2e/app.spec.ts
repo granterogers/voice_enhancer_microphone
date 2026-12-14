@@ -271,3 +271,61 @@ test("onboarding walks through every step accessibly", async ({ page }) => {
   await page.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
 });
+
+test("settings never scroll sideways, even with very long names", async ({ page }) => {
+  for (const width of [440, 360]) {
+    await page.setViewportSize({ width, height: 760 });
+    await page.goto("/?long=1");
+    await page.getByRole("button", { name: "Settings" }).click();
+    const dlg = page.getByRole("dialog", { name: "Settings" });
+    await expect(dlg).toBeVisible();
+    // A Wi-Fi rule with the long network name, and the long diagnostics path.
+    await dlg.getByRole("button", { name: "Add" }).click();
+    await dlg.getByRole("button", { name: "Export diagnostics" }).click();
+    await expect(dlg.getByText(/^Saved to/)).toBeVisible();
+    const overflow = await dlg.evaluate((d) => {
+      const box = d.getBoundingClientRect();
+      const body = d.querySelector(".body")!;
+      const wide = [...d.querySelectorAll("*")]
+        .filter((e) => e.getBoundingClientRect().right > box.right + 1)
+        .map((e) => `${e.tagName}.${e.className}`);
+      return { scroll: body.scrollWidth - body.clientWidth, wide };
+    });
+    expect(overflow, `at ${width}px`).toEqual({ scroll: 0, wide: [] });
+    await page.screenshot({ path: `screenshots/settings-long-${width}.png`, fullPage: false });
+  }
+});
+
+test("settings show the last update check and can check now", async ({ page }) => {
+  await ready(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const dlg = page.getByRole("dialog", { name: "Settings" });
+  const line = dlg.locator(".update [role=status]");
+  await expect(line).toHaveText(/You're up to date \(Resona [\d.]+\) · checked 25 min ago\./);
+  await dlg.getByRole("button", { name: "Check now" }).click();
+  await expect(line).toHaveText("Checking GitHub for updates…");
+  await expect(line).toHaveText(/checked just now\./);
+});
+
+test("setup installs VB-CABLE in one click", async ({ page }) => {
+  await page.goto("/?onboarded=0&cable=0");
+  await page.getByRole("button", { name: "Get started" }).click();
+  await expect(page.getByText("VB-CABLE isn't installed yet.")).toBeVisible();
+  await expect(page.getByText(/donationware by VB-Audio Software/)).toBeVisible();
+  await axe(page, "cable install");
+  await page.screenshot({ path: `${SHOTS}/onboarding-cable.png` });
+  await page.getByRole("button", { name: "Install VB-CABLE" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Windows asks for permission" }),
+  ).toBeVisible();
+  await expect(page.getByText("VB-CABLE found")).toBeVisible();
+});
+
+test("a failed VB-CABLE download offers the download page", async ({ page }) => {
+  await ready(page, "?cable=0&cablefail=1");
+  const banner = page.getByRole("alert").filter({ hasText: "VB-CABLE isn't installed" });
+  await banner.getByRole("button", { name: "Install VB-CABLE" }).click();
+  await expect(banner.getByText(/Couldn't install automatically/)).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Download page" })).toBeVisible();
+  await expect(banner.getByRole("button", { name: "Try again" })).toBeEnabled();
+});

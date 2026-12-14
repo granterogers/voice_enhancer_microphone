@@ -80,6 +80,17 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 5.8 | Restart now | Resona comes back on the new version (Settings → About) with settings intact |
 | 5.9 | Older exe again; close to tray; no call running; wait ~5 min | Restarts itself on the new version, stays in the tray |
 | 5.10 | Same, but with a Teams/Zoom call using CABLE Output | No restart during the call; it restarts ~2 min after the call ends |
+| 5.0a | Without VB-CABLE: setup step 2 → **Install VB-CABLE** | "Downloading…", then Windows' permission prompt; VB-Audio's window opens; after *Install Driver* Resona shows "VB-CABLE found" within ~30 s (or asks for a Windows restart) |
+| 5.0b | Same, but say No to the permission prompt | "Install cancelled"; Try again works |
+| 5.0c | Settings → Privacy → **Check now** | "Checking GitHub…", then "You're up to date … checked just now" (or the new version downloads) |
+| 5.0d | Settings with a long mic name, a Wi-Fi rule and Export diagnostics, window at its narrowest | No sideways scrolling; long names wrap |
+| 5.11 | Left-click Resona's tray icon | Card opens above the clock in under ½ s; lists Resona (cleaned voice) first, then your mics; speakers below; the Windows defaults are ticked |
+| 5.11b | With the card open, talk; then press Ctrl+Alt+M | "Your mic" and "What others hear" move as you talk and the state reads **Live**; after the hotkey it reads **Muted** and "What others hear" drops |
+| 5.12 | Pick another mic in the card; check Settings → System → Sound | It is the Windows default input; Resona now listens to it (its level bar moves when you talk) |
+| 5.13 | Pick **Resona (cleaned voice)**; join a Teams test call with the mic on "Default" | The call hears the cleaned voice; Resona keeps the mic it had; the mic volume slider still moves that mic's level in Windows |
+| 5.14 | Pick headphones under Speakers; play a video; move Speaker volume, press its mute | Sound moves to the headphones; the slider and mute match the Windows volume flyout |
+| 5.15 | Click outside the card, press Esc, click the tray icon again while it's open | Each closes it; clicking the icon while open closes it rather than reopening |
+| 5.16 | Plug a USB headset in while the card is open | It appears within ~2 s |
 
 ## 6. Accessibility
 

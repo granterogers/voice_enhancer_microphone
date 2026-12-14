@@ -154,6 +154,9 @@ button {
 
 select,
 input[type="text"] {
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
   height: 36px;
   border-radius: var(--radius-ctl);
   border: 1px solid var(--hairline-2);
