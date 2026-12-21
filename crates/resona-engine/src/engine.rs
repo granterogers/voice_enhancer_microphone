@@ -253,7 +253,6 @@ impl Engine {
         self.chain.apply(&p);
         self.ml
             .set_enabled(p.denoise_enabled && p.denoiser != DenoiserKind::Off);
-        self.ml.set_attenuation_limit_db(p.atten_limit_db);
         self.bypass.set_enabled(p.bypass_all);
         self.update_latency();
     }
@@ -385,6 +384,15 @@ impl Engine {
         self.raw.process(output, &mut self.raw_buf);
 
         let in_level = self.chain.process_pre(output);
+        // The attenuation limit applies only while the gate lets speech through: a little room
+        // under the voice keeps it natural, and between words the denoiser removes everything
+        // and the gate outputs exact silence. With the gate off it always applies.
+        let lim = if !self.p.gate.enabled || self.chain.gate.deciding_open() {
+            self.p.atten_limit_db
+        } else {
+            100.0
+        };
+        self.ml.set_attenuation_limit_db(lim);
         let vad = self.ml.process(output);
         let denoised_rms = resona_dsp::util::rms(output);
         self.calibration_step(in_level.rms);
@@ -571,11 +579,9 @@ impl Controller {
         self.shared.params.store(Arc::new(p));
         self.shared.params_gen.fetch_add(1, Ordering::AcqRel);
         let mut cur = self.current.lock().unwrap();
+        // The attenuation limit travels with each block, so only a new denoiser needs a rebuild.
         let kind_changed = cur.0 != p.denoiser;
-        let worker_atten_changed = (cur.1 - p.atten_limit_db).abs() > 0.01
-            && self.ml_info.lock().unwrap().4 > 0
-            && p.denoiser != DenoiserKind::Off;
-        if kind_changed || worker_atten_changed {
+        if kind_changed {
             *cur = (p.denoiser, p.atten_limit_db);
             drop(cur);
             self.rebuild_ml(p.denoiser, p.atten_limit_db);

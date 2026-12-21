@@ -32,6 +32,22 @@ enum Cmd {
         #[arg(long)]
         calibrate_secs: Option<f32>,
     },
+    /// The app's voice check on files: how good is the mic, and what does Resona do to the voice?
+    /// Give the raw mic recording; Resona processes it (or pass `--processed` for a take that
+    /// already went through Resona, lined up with the raw one). Prints the report as JSON.
+    VoiceCheck {
+        raw: PathBuf,
+        #[arg(long)]
+        processed: Option<PathBuf>,
+        #[arg(long, default_value = "quiet-room")]
+        preset: String,
+        /// Calibrate on the first N seconds (should be the room without talking).
+        #[arg(long, default_value_t = 2.0)]
+        calibrate_secs: f32,
+        /// Also write Resona's output here.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Generate test fixtures (TTS speech + synthetic noise scenes + SNR mixes + manifest).
     GenFixtures {
         #[arg(long, default_value = "test-fixtures/generated/eval")]
@@ -154,6 +170,42 @@ fn main() -> anyhow::Result<()> {
                 t.elapsed().as_secs_f64() / (x.len() as f64 / 48_000.0),
                 s.engine.latency() as f64 / 48.0
             );
+        }
+        Cmd::VoiceCheck {
+            raw,
+            processed,
+            preset,
+            calibrate_secs,
+            out,
+        } => {
+            let p = load_preset(&preset)?;
+            let simple = p.simple();
+            let x = wav::read_48k_mono(&raw)?;
+            let y = match processed {
+                Some(path) => wav::read_48k_mono(&path)?,
+                None => {
+                    let mut s = OfflineSession::new(p, true)?;
+                    let n = ((calibrate_secs * 48_000.0) as usize).min(x.len());
+                    if n > 0 {
+                        s.calibrate(&x[..n]);
+                    }
+                    s.process(&x).0
+                }
+            };
+            if let Some(o) = out {
+                wav::write_48k_mono(&o, &y)?;
+            }
+            let rep = resona_engine::voicecheck::analyse(
+                &x,
+                &y,
+                resona_engine::voicecheck::Context {
+                    lag: 0,
+                    dropouts: 0,
+                    noise_removal: simple.noise_removal,
+                    richness: simple.richness,
+                },
+            );
+            println!("{}", serde_json::to_string_pretty(&rep)?);
         }
         Cmd::GenFixtures { out, tts } => {
             let m = fixtures::generate(&out, tts.as_deref())?;

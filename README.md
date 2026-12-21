@@ -30,9 +30,14 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   possible, or delayed up to 5 s so you can talk, then listen) and a 10-second before/after
   test, both playable **as a caller would hear you** on a Teams/Zoom/Meet call, a weak
   connection or a phone line — plus tray and start with Windows.
-* **Quick device switcher** — left-click the tray icon for Resona's live state and level meters,
-  and to pick your Windows microphone and speakers or headphones, with a level bar per device
-  and volume and mute for both.
+* **One window** — click the tray icon and everything is on one screen: Resona's live state and
+  level meters, your voice settings, "Hear yourself" (with a **Raw mic / With Resona** switch so
+  you can judge the microphone itself), and your Windows microphone and speakers or headphones,
+  with a level bar per device and volume and mute for both.
+* **Voice check** — read a few sentences and Resona tells you, in plain words, how good your
+  microphone is (level, background noise, Bluetooth-style narrow sound, boomy or thin) and what
+  its own processing does to your voice (watery noise removal, cut-off words, dropouts), lets you
+  hear the raw mic and the result side by side, suggests better settings and checks again.
 * **Private** — no audio leaves your PC, no account, no telemetry ([privacy](docs/PRIVACY.md)).
 * **Keeps itself up to date** — checks GitHub for the latest release shortly after start-up and
   every hour, installs it in the background and switches over only when you're not in a call

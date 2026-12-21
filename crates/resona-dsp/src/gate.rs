@@ -365,6 +365,12 @@ impl Gate {
         self.hist[i]
     }
 
+    /// The newest decision (the look-ahead side, ahead of what is heard): speech is coming
+    /// through now. The engine relaxes the denoiser only while this holds.
+    pub fn deciding_open(&self) -> bool {
+        self.decision == Decision::Open
+    }
+
     /// The state of what is being heard now.
     pub fn state(&self) -> GateState {
         if self.manual_mute {

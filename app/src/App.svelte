@@ -13,6 +13,7 @@
   import SettingsDialog from "./components/SettingsDialog.svelte";
   import SimpleView from "./components/SimpleView.svelte";
   import Toast from "./components/Toast.svelte";
+  import VoiceCheckDialog from "./components/VoiceCheckDialog.svelte";
 
   onMount(async () => {
     await app.init(await getBridge());
@@ -61,6 +62,7 @@
 {#if app.dialog === "settings"}<SettingsDialog />{/if}
 {#if app.dialog === "calibrate"}<CalibrateDialog />{/if}
 {#if app.dialog === "hear"}<HearDialog />{/if}
+{#if app.dialog === "voice-check"}<VoiceCheckDialog />{/if}
 {#if app.dialog === "save-preset"}<SavePresetDialog />{/if}
 <Toast />
 

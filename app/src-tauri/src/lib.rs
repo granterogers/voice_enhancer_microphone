@@ -1,6 +1,7 @@
 //! Resona desktop app: a thin Tauri layer over `resona-host`. The web view only talks to the
 //! commands below; audio never leaves the host process and nothing here runs on the audio thread.
 
+use resona_engine::voicecheck::VoiceReport;
 use resona_engine::{CalibrationPhase, EngineParams, LatencyReport, Preset, SimpleControls};
 use resona_host::diagnostics::Diagnostics;
 use resona_host::settings::write_atomic;
@@ -302,6 +303,53 @@ fn stop_playback(state: State<'_, AppState>) {
     state.host.stop_playback();
 }
 
+// ---- voice check: read a script, measure the mic and what Resona does to the voice ----
+
+#[tauri::command]
+fn voice_check_start(state: State<'_, AppState>) {
+    state
+        .host
+        .record_start_for(resona_host::host::VOICE_CHECK_SECONDS);
+}
+
+#[tauri::command]
+fn voice_check_finish(state: State<'_, AppState>) {
+    state.host.record_finish();
+}
+
+#[tauri::command]
+fn voice_check_report(state: State<'_, AppState>) -> R<VoiceReport> {
+    let simple = state.inner.lock().unwrap().params.simple();
+    state.host.voice_report(simple).map_err(e2s)
+}
+
+/// Where saved voice checks go: Documents\Resona.
+fn voice_check_root(app: &AppHandle) -> R<std::path::PathBuf> {
+    Ok(app.path().document_dir().map_err(e2s)?.join("Resona"))
+}
+
+/// Save the take (raw mic, with Resona, report) in a new folder; only when the user asks.
+#[tauri::command]
+fn voice_check_save(app: AppHandle, state: State<'_, AppState>) -> R<String> {
+    let dir = state
+        .host
+        .save_take(&voice_check_root(&app)?)
+        .map_err(e2s)?;
+    log::info!("voice check saved");
+    Ok(dir.display().to_string())
+}
+
+/// Open a saved voice check's folder in Explorer (only folders under Documents\Resona).
+#[tauri::command]
+fn open_voice_check_folder(app: AppHandle, path: String) -> R<()> {
+    let root = voice_check_root(&app)?;
+    let p = std::path::PathBuf::from(&path);
+    if !p.starts_with(&root) || path.contains("..") {
+        return Err("not a voice check folder".into());
+    }
+    app.opener().open_path(path, None::<&str>).map_err(e2s)
+}
+
 #[tauri::command]
 fn discard_recording(state: State<'_, AppState>) {
     state.host.discard_recording();
@@ -310,6 +358,11 @@ fn discard_recording(state: State<'_, AppState>) {
 #[tauri::command]
 fn set_monitor(state: State<'_, AppState>, on: bool) {
     state.host.set_monitor(on);
+}
+
+#[tauri::command]
+fn set_monitor_raw(state: State<'_, AppState>, raw: bool) {
+    state.host.set_monitor_raw(raw);
 }
 
 #[tauri::command]
@@ -502,6 +555,17 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Tray left-click: bring the window up, or put it away if it's already in front.
+fn toggle_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if main_visible(app) && w.is_focused().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            show_main(app);
+        }
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Resona", true, None::<&str>)?;
     let devices = MenuItem::with_id(
@@ -530,7 +594,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "open" => show_main(app),
-            "devices" => picker::show(app),
+            "devices" => {
+                show_main(app);
+                let _ = app.emit_to("main", "show-devices", ());
+            }
             "mute" => toggle_mute(app),
             "quit" => {
                 app.state::<AppState>().host.shutdown();
@@ -545,8 +612,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = ev
             {
-                // Left-click: the microphone and speaker picker (right-click: the menu).
-                picker::toggle(tray.app_handle());
+                // Left-click: open Resona's window, or hide it if it's in front (right-click: the
+                // menu). One window has everything, including the microphone and speakers.
+                toggle_main(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -557,7 +625,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The main window is on screen (not hidden to the tray, not minimised).
-fn main_visible(app: &AppHandle) -> bool {
+pub(crate) fn main_visible(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
@@ -589,10 +657,8 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                 };
                 if last_status.elapsed() >= status_every {
                     last_status = Instant::now();
-                    // Meters run while either window shows them (main window or tray card).
-                    state
-                        .host
-                        .set_ui_visible(main_visible(&app) || picker::is_open(&app));
+                    // Meters run while the window shows them.
+                    state.host.set_ui_visible(main_visible(&app));
                     let st = state.host.status();
                     calibrating = matches!(
                         st.calibration,
@@ -917,7 +983,7 @@ pub fn run() {
                 cable::at_startup(app.handle(), tidy_cable);
             }
             app.manage(picker::Picker::new(demo));
-            picker::create(app.handle())?;
+            picker::spawn_levels(app.handle().clone());
             build_tray(app.handle())?;
             spawn_pumps(app.handle().clone(), stop2.clone());
             if !start_hidden {
@@ -963,6 +1029,12 @@ pub fn run() {
             playback,
             stop_playback,
             set_monitor,
+            voice_check_start,
+            voice_check_finish,
+            voice_check_report,
+            voice_check_save,
+            open_voice_check_folder,
+            set_monitor_raw,
             discard_recording,
             export_diagnostics,
             open_url,
@@ -977,9 +1049,6 @@ pub fn run() {
             picker::pick_output,
             picker::set_device_volume,
             picker::set_device_mute,
-            picker::picker_fit,
-            picker::picker_hide,
-            picker::picker_open_main,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Resona")

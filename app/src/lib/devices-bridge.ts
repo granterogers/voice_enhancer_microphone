@@ -1,11 +1,11 @@
-// The tray device picker talks to the host only through this interface, like the main window's
-// Bridge: Tauri commands in the desktop app, a simulated set of devices in a plain browser
-// (dev server, Playwright, screenshots).
+// The main window's Devices card talks to the host only through this interface, like the rest of
+// the window's Bridge: Tauri commands in the desktop app, a simulated set of devices in a plain
+// browser (dev server, Playwright, screenshots).
 
-import type { HostStatus, PickerLevels, PickerState, UiMeters } from "./types";
-import { isTauri, type Bridge, type Unlisten } from "./bridge";
+import type { PickerLevels, PickerState } from "./types";
+import { isTauri, type Unlisten } from "./bridge";
 
-export interface PickerBridge {
+export interface DevicesBridge {
   readonly kind: "tauri" | "mock";
   state(): Promise<PickerState>;
   /** Make a microphone (or Resona's cleaned voice) the Windows default. */
@@ -14,30 +14,21 @@ export interface PickerBridge {
   pickOutput(id: string): Promise<PickerState>;
   setVolume(id: string, level: number): Promise<void>;
   setMute(id: string, muted: boolean): Promise<void>;
-  /** Size the window to the card (CSS px). */
-  fit(height: number): Promise<void>;
-  hide(): Promise<void>;
-  openMain(): Promise<void>;
   openSoundSettings(): Promise<void>;
+  /** Each device's current peak (0..1), ~15 times a second while the window is open. */
   onLevels(cb: (l: PickerLevels) => void): Unlisten;
-  /** Resona's live meters (~30/s while the card is open) and gate state. */
-  onMeters(cb: (m: UiMeters) => void): Unlisten;
-  onStatus(cb: (s: HostStatus) => void): Unlisten;
-  /** The picker was shown again (refresh: devices may have changed while it was hidden). */
-  onOpened(cb: () => void): Unlisten;
+  /** The tray's "Microphone and speakers…" item asked to show this card. */
+  onShow(cb: () => void): Unlisten;
 }
 
-let cached: Promise<PickerBridge> | null = null;
+let cached: Promise<DevicesBridge> | null = null;
 
-export function getPickerBridge(): Promise<PickerBridge> {
-  if (!cached)
-    cached = isTauri()
-      ? tauriPicker()
-      : import("./mock-bridge").then((m) => createMockPicker(m.createMockBridge()));
+export function getDevicesBridge(): Promise<DevicesBridge> {
+  if (!cached) cached = isTauri() ? tauriDevices() : Promise.resolve(createMockDevices());
   return cached;
 }
 
-async function tauriPicker(): Promise<PickerBridge> {
+async function tauriDevices(): Promise<DevicesBridge> {
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
   const sub = <T>(event: string, cb: (p: T) => void): Unlisten => {
@@ -59,14 +50,9 @@ async function tauriPicker(): Promise<PickerBridge> {
     pickOutput: (id) => invoke("pick_output", { id }),
     setVolume: (id, level) => invoke("set_device_volume", { id, level }),
     setMute: (id, muted) => invoke("set_device_mute", { id, muted }),
-    fit: (height) => invoke("picker_fit", { height }),
-    hide: () => invoke("picker_hide"),
-    openMain: () => invoke("picker_open_main"),
     openSoundSettings: () => invoke("open_url", { url: "ms-settings:sound" }),
     onLevels: (cb) => sub<PickerLevels>("picker-levels", cb),
-    onMeters: (cb) => sub<UiMeters>("meters", cb),
-    onStatus: (cb) => sub<HostStatus>("status", cb),
-    onOpened: (cb) => sub<null>("picker-opened", () => cb()),
+    onShow: (cb) => sub<null>("show-devices", () => cb()),
   };
 }
 
@@ -74,8 +60,7 @@ async function tauriPicker(): Promise<PickerBridge> {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** `main` supplies the simulated meters and status (the main window's mock host). */
-export function createMockPicker(main: Bridge): PickerBridge {
+export function createMockDevices(): DevicesBridge {
   const vol: Record<string, { level: number; muted: boolean }> = {};
   const v = (id: string) => (vol[id] ??= { level: 0.8, muted: false });
   const s: PickerState = {
@@ -115,9 +100,6 @@ export function createMockPicker(main: Bridge): PickerBridge {
     pickOutput: async (id) => (pick(s.outputs, id), refresh()),
     setVolume: async (id, level) => void (v(id).level = Math.min(1, Math.max(0, level))),
     setMute: async (id, muted) => void (v(id).muted = muted),
-    fit: async () => {},
-    hide: async () => {},
-    openMain: async () => {},
     openSoundSettings: async () => {},
     onLevels: (cb) => {
       let t = 0;
@@ -138,8 +120,6 @@ export function createMockPicker(main: Bridge): PickerBridge {
         if (h) clearInterval(h);
       };
     },
-    onMeters: (cb) => main.onMeters(cb),
-    onStatus: (cb) => main.onStatus(cb),
-    onOpened: () => () => {},
+    onShow: () => () => {},
   };
 }

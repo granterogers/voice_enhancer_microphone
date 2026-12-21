@@ -51,9 +51,11 @@ Meters use a three-stop gradient `--live → #B6F09C → --warn` with the top 3 
 * 8 px grid; card radius 16; control radius 10; pill radius 999.
 * Main screen, top to bottom: header (wordmark · "Live in Teams" pill · settings), the orb with
   the state label and hint, the Mute button, "Your mic" and "What others hear" bars side by side,
-  then two cards: **Your voice** (two sliders with an icon and a one-line explanation each, and
-  Recalibrate) and **Hear yourself** (listen switch, delay, turn Resona off to
-  compare, a link to record and simulate a call). Footer: mic → your calls (CABLE Output). Orb,
+  then three cards: **Your voice** (two sliders with an icon and a one-line explanation each, and
+  Recalibrate), **Hear yourself** (listen switch, Raw mic / With Resona, delay, where it's
+  playing, turn Resona off to compare, a link to record and simulate a call) and **Microphone and
+  speakers** (Windows default devices with level bars, volume and mute). The tray icon opens this
+  window; there is no second window. Footer: mic → your calls (CABLE Output). Orb,
   state, mute and meters stay above the fold at 440 × 760; the cards scroll. Expert controls
   (Settings) add the side panel, preset chips, dBFS readouts, latency and CPU.
 

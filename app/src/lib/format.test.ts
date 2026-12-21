@@ -67,7 +67,8 @@ describe("simple controls", () => {
   });
   it("matches params.rs for the defaults", () => {
     const s = simpleFromParams(P);
-    expect(s.noise_removal).toBeCloseTo(1);
+    // 24 dB while talking, on the cubic scale: mid-slider.
+    expect(s.noise_removal).toBeCloseTo(Math.cbrt(14 / 90));
     expect(s.sensitivity).toBeCloseTo(0.5);
     expect(s.loudness).toBeCloseTo((-18 + 24) / 12);
   });

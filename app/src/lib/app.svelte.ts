@@ -20,7 +20,8 @@ import type {
   UpdateInfo,
 } from "./types";
 
-export type Dialog = null | "settings" | "calibrate" | "hear" | "save-preset" | "about";
+export type Dialog =
+  null | "settings" | "calibrate" | "hear" | "voice-check" | "save-preset" | "about";
 
 const SILENT_METERS: UiMeters = {
   in_peak_db: -120,

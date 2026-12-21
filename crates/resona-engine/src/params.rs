@@ -115,8 +115,10 @@ pub struct EngineParams {
 }
 
 /// 2 = 1.3's voice-only gate (VAD decides, look-ahead, exact silence) and DeepFilterNet3 without
-/// an attenuation limit.
-pub const CHAIN_VERSION: u32 = 2;
+/// an attenuation limit. 3 = 1.3.1: the attenuation limit applies only while the gate lets speech
+/// through (24 dB by default; between words the denoiser removes everything), and the noise
+/// removal slider follows it on a cubic scale.
+pub const CHAIN_VERSION: u32 = 3;
 
 impl Default for EngineParams {
     fn default() -> Self {
@@ -128,8 +130,10 @@ impl Default for EngineParams {
             // extra 20 ms, and it leaves less residue than the low-latency variant.
             denoiser: DenoiserKind::Dfn3Ll,
             denoise_enabled: true,
-            // 100 = no limit: the denoiser removes all the noise it can (docs/DECISIONS.md).
-            atten_limit_db: 100.0,
+            // While you talk the denoiser leaves the room 24 dB down instead of removing all of
+            // it: full removal makes voices watery (resona-cli voice-check measures it). Between
+            // words it always removes everything and the gate outputs exact silence.
+            atten_limit_db: 24.0,
             gate: GateParams::default(),
             expander_enabled: true,
             dehiss_enabled: true,
@@ -248,7 +252,7 @@ impl EngineParams {
     /// Read the four friendly controls back out of the parameters.
     pub fn simple(&self) -> SimpleControls {
         SimpleControls {
-            noise_removal: ((self.atten_limit_db - 10.0) / 90.0).clamp(0.0, 1.0),
+            noise_removal: ((self.atten_limit_db - 10.0) / 90.0).clamp(0.0, 1.0).cbrt(),
             sensitivity: ((0.8 - self.gate.vad_open) / 0.4).clamp(0.0, 1.0),
             richness: ((self.eq.warmth_db - 1.0) / 5.0).clamp(0.0, 1.0),
             loudness: ((self.leveler_target_db + 24.0) / 12.0).clamp(0.0, 1.0),
@@ -258,8 +262,9 @@ impl EngineParams {
     /// Apply the four friendly controls (each 0..1).
     pub fn apply_simple(&mut self, s: SimpleControls) {
         let s = s.clamped();
-        // All the way up = no attenuation limit (100 dB).
-        self.atten_limit_db = 10.0 + 90.0 * s.noise_removal;
+        // Cubic, so the useful 12–40 dB sit across the middle of the slider; all the way up = no
+        // limit while talking (100 dB).
+        self.atten_limit_db = 10.0 + 90.0 * s.noise_removal.powi(3);
         // Sensitivity: how sure the voice detector must be (0.8 … 0.4); 0.5 → 0.6, the default.
         self.gate.vad_open = 0.8 - 0.4 * s.sensitivity;
         self.gate.vad_stay = (self.gate.vad_open - 0.25).max(0.1);
@@ -463,7 +468,7 @@ mod tests {
     #[test]
     fn partial_json_uses_defaults() {
         let p = Preset::from_json(
-            r#"{"id":"x","name":"X","params":{"atten_limit_db":20,"chain_version":2}}"#,
+            r#"{"id":"x","name":"X","params":{"atten_limit_db":20,"chain_version":3}}"#,
         )
         .unwrap();
         assert_eq!(p.params.atten_limit_db, 20.0);
@@ -480,7 +485,7 @@ mod tests {
         assert_eq!(p.chain_version, 0);
         let p = p.sanitized();
         assert_eq!(p.chain_version, CHAIN_VERSION);
-        assert_eq!(p.atten_limit_db, 100.0);
+        assert_eq!(p.atten_limit_db, EngineParams::default().atten_limit_db);
         assert_eq!(p.gate, GateParams::default());
         assert_eq!(p.denoiser, DenoiserKind::Rnnoise);
         assert_eq!(p.input_trim_db, 4.0);
@@ -488,5 +493,37 @@ mod tests {
         assert!((p.leveler_target_db + 15.0).abs() < 1e-4);
         // Sanitising again changes nothing.
         assert_eq!(p.sanitized(), p);
+    }
+    #[test]
+    fn settings_from_1_3_0_get_the_speech_only_limit() {
+        // 1.3.0 saved no limit (100 dB) with chain version 2; the user had turned warmth down.
+        let mut old = EngineParams {
+            atten_limit_db: 100.0,
+            chain_version: 2,
+            ..Default::default()
+        };
+        old.apply_simple(SimpleControls {
+            richness: 0.2,
+            ..old.simple()
+        });
+        let p = old.sanitized();
+        assert_eq!(p.chain_version, CHAIN_VERSION);
+        assert_eq!(p.atten_limit_db, 24.0);
+        assert!((p.simple().richness - 0.2).abs() < 1e-4);
+    }
+    #[test]
+    fn noise_removal_slider_is_cubic_and_round_trips() {
+        let mut p = EngineParams::default();
+        // The default sits mid-slider ("Strong"), not at the bottom.
+        let d = p.simple().noise_removal;
+        assert!((0.5..0.6).contains(&d), "{d}");
+        for v in [0.0f32, 0.3, 0.54, 0.8, 1.0] {
+            p.apply_simple(SimpleControls {
+                noise_removal: v,
+                ..p.simple()
+            });
+            assert!((p.simple().noise_removal - v).abs() < 1e-4);
+        }
+        assert_eq!(p.atten_limit_db, 100.0);
     }
 }

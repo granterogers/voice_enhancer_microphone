@@ -15,6 +15,9 @@ async function axe(page: Page, label: string) {
   expect(v, `axe violations in ${label}`).toEqual([]);
 }
 
+/** The top of the main screen (the device card below has its own mute buttons). */
+const hero = (page: Page) => page.getByRole("region", { name: "Microphone status" });
+
 async function ready(page: Page, query = "") {
   await page.goto(`/${query}`);
   await expect(
@@ -43,7 +46,7 @@ test.describe("simple view", () => {
     await ready(page, "?state=open");
     for (const el of [
       page.locator(".state .label"),
-      page.getByRole("button", { name: /^Mute/ }),
+      hero(page).getByRole("button", { name: /^Mute/ }),
       page.getByRole("meter", { name: "Your mic level" }),
       page.getByRole("meter", { name: "What others hear level" }),
     ])
@@ -52,15 +55,15 @@ test.describe("simple view", () => {
 
   test("mute button and Ctrl+Alt+M toggle manual mute", async ({ page }) => {
     await ready(page);
-    const btn = page.getByRole("button", { name: /^Mute/ });
+    const btn = hero(page).getByRole("button", { name: /^Mute/ });
     await btn.click();
-    await expect(page.getByRole("button", { name: /^Unmute/ })).toHaveAttribute(
+    await expect(hero(page).getByRole("button", { name: /^Unmute/ })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await expect(page.locator(".state .label")).toHaveText("Muted");
     await page.locator("body").press("Control+Alt+KeyM");
-    await expect(page.getByRole("button", { name: /^Mute/ })).toHaveAttribute(
+    await expect(hero(page).getByRole("button", { name: /^Mute/ })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -74,7 +77,10 @@ test.describe("simple view", () => {
     await expect(page.getByRole("radio", { name: "Quiet room" })).toHaveCount(0);
     await expect(page.getByRole("slider", { name: "Background noise removal" })).toBeVisible();
     await expect(page.getByRole("slider", { name: "Voice warmth" })).toBeVisible();
-    await expect(page.getByRole("slider")).toHaveCount(2);
+    // Two sliders for the voice; the rest belong to the device card (mic and speaker volume).
+    await expect(page.getByRole("region", { name: "Your voice" }).getByRole("slider")).toHaveCount(
+      2,
+    );
     await expect(page.getByRole("button", { name: "Recalibrate" })).toBeVisible();
   });
 
@@ -98,6 +104,23 @@ test.describe("simple view", () => {
       "aria-checked",
       "true",
     );
+    // Raw mic vs Resona: only the monitor changes; the call keeps Resona (no bypass).
+    const what = page.getByRole("radiogroup", { name: "What to hear" });
+    await expect(what.getByRole("radio", { name: "With Resona" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await what.getByRole("radio", { name: "Raw mic" }).click();
+    await expect(what.getByRole("radio", { name: "Raw mic" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(page.getByText("your call still gets Resona")).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Turn Resona off to compare" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await expect(page.getByText("Playing on Headphones (Jabra Evolve2 65)")).toBeVisible();
     await axe(page, "main screen, listening");
     await page.screenshot({ path: `${SHOTS}/simple-listening.png`, fullPage: true });
   });
@@ -394,4 +417,60 @@ test("installing VB-CABLE names it “Resona Microphone” for the call apps", a
   await expect(page.getByText("Resona Microphone (VB-Audio Virtual Cable)")).toBeVisible({
     timeout: 12000,
   });
+});
+
+test("voice check: quiet, read, results, apply the fix and check again", async ({ page }) => {
+  await ready(page, "?state=open");
+  await page.getByRole("button", { name: "Voice check" }).click();
+  const dlg = page.getByRole("dialog", { name: "Voice check" });
+  await axe(page, "voice check intro");
+  await dlg.getByRole("button", { name: "Start" }).click();
+  await expect(dlg.getByText(/Stay quiet/)).toBeVisible();
+  await expect(dlg.getByRole("list", { name: "Sentences to read" })).toContainText(
+    "She sells sea shells",
+  );
+  // Done is offered once there's enough to judge.
+  const done = dlg.getByRole("button", { name: "I'm done" });
+  await expect(done).toBeDisabled();
+  await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 5000 });
+  await page.screenshot({ path: `${SHOTS}/voice-check-reading.png` });
+  await expect(done).toBeEnabled({ timeout: 12_000 });
+  await done.click();
+
+  await expect(dlg.getByText("Your microphone").first()).toBeVisible();
+  await expect(dlg.getByText("Noise removal is changing your voice")).toBeVisible();
+  await expect(dlg.getByText("Background noise removal: Strong → Moderate")).toBeVisible();
+  await axe(page, "voice check results");
+  await page.screenshot({ path: `${SHOTS}/voice-check-results.png`, fullPage: true });
+
+  // Raw and processed side by side.
+  await dlg.getByRole("radio", { name: "Raw mic" }).click();
+  await expect(dlg.getByRole("button", { name: "Play raw mic" })).toBeVisible();
+
+  // Save: the folder is shown and can be opened.
+  await dlg.getByRole("button", { name: "Save the recordings" }).click();
+  await expect(dlg.getByText(/Voice check 1/)).toBeVisible();
+  await expect(dlg.getByRole("button", { name: /Open folder/ })).toBeVisible();
+
+  // Apply the suggestion: the slider moves and the next check is clean.
+  await dlg.getByRole("button", { name: "Apply and check again" }).click();
+  await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 5000 });
+  await expect(done).toBeEnabled({ timeout: 12_000 });
+  await done.click();
+  await expect(dlg.getByText("Your voice comes through intact")).toBeVisible();
+  await expect(dlg.getByText(/up from 85/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("slider", { name: "Background noise removal" })).toHaveValue(
+    /^0\.39/,
+  );
+});
+
+test("voice check calls out a Bluetooth headset in call mode", async ({ page }) => {
+  await ready(page, "?state=open&vcmic=bt");
+  await page.getByRole("button", { name: "Voice check" }).click();
+  const dlg = page.getByRole("dialog", { name: "Voice check" });
+  await dlg.getByRole("button", { name: "Start" }).click();
+  await expect(dlg.getByRole("button", { name: "I'm done" })).toBeEnabled({ timeout: 14_000 });
+  await dlg.getByRole("button", { name: "I'm done" }).click();
+  await expect(dlg.getByText("Your mic sounds like a phone line")).toBeVisible();
 });

@@ -21,8 +21,11 @@ Resona processes your voice **entirely on your computer**.
   Edge WebView2 (it's part of Windows 11), where it fetches Microsoft's WebView2 installer. The
   one-line installer (`install.ps1`) asks GitHub's release API for the latest release and downloads
   `Resona-Setup.exe` (or `Resona.exe`) from it, and nothing else.
-* **Recordings stay in memory.** The 10-second "Hear yourself" test keeps audio in RAM only and
-  discards it when you close the panel. Nothing is written to disk. Live monitor plays to your
+* **Recordings stay in memory.** The 10-second "Hear yourself" test and the Voice check keep
+  audio in RAM only and discard it when you close the panel. Nothing is written to disk unless
+  you click **Save the recordings** in the Voice check, which writes two WAV files (your raw mic
+  and Resona's output) and the report to `Documents\Resona\Voice check N` on your PC; Resona
+  never uploads them, and you can delete the folder at any time. Live monitor plays to your
   own speakers/headphones only. The "Listen as" call simulations (Opus, phone line) run on your
   PC; nothing is sent anywhere to produce them.
 * **Diagnostics export never contains audio.** "Export diagnostics" writes a text/JSON file with
@@ -31,9 +34,9 @@ Resona processes your voice **entirely on your computer**.
 * **Settings** (presets, devices, hotkeys, Wi-Fi rules) are stored locally in
   `%APPDATA%\app.resona.desktop\` (`settings.json`, `params.json`, `presets\`). Wi-Fi (SSID) rules read the current network name locally to
   switch presets; the name is never sent anywhere.
-* **The tray device picker** reads your devices' names, volume and a momentary level (a single
-  number, not audio) from Windows only while its card is open, and changes Windows' default
-  devices and volume only when you click. Nothing is stored or sent.
+* **The Microphone and speakers card** reads your devices' names, volume and a momentary level (a
+  single number, not audio) from Windows only while Resona's window is open, and changes
+  Windows' default devices and volume only when you click. Nothing is stored or sent.
 * **Removing Resona:** Settings → Apps → Resona → Uninstall (tick *Delete the application data*
   to remove your settings too). For the portable exe: turn off *Start with Windows*, delete
   `Resona.exe`, and delete `%APPDATA%\app.resona.desktop`. Resona writes nothing beside the exe.

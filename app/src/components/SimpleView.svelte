@@ -1,6 +1,7 @@
 <script lang="ts">
   import { app } from "../lib/app.svelte";
   import { amountWord, gateHint, gateLabel } from "../lib/format";
+  import DevicesCard from "./DevicesCard.svelte";
   import Icon from "./Icon.svelte";
   import Meter from "./Meter.svelte";
   import MuteButton from "./MuteButton.svelte";
@@ -20,6 +21,15 @@
     v < 0.2 ? "Natural" : v < 0.45 ? "Light" : v < 0.8 ? "Warm" : "Rich";
 
   const monitor = $derived(app.status?.monitor ?? false);
+  const raw = $derived(app.status?.monitor_raw ?? false);
+  const playingOn = $derived(app.status?.monitor_device ?? "");
+  const SOURCES = [
+    { raw: false, name: "With Resona" },
+    { raw: true, name: "Raw mic" },
+  ];
+  function setRaw(v: boolean) {
+    void app.bridge?.setMonitorRaw(v);
+  }
   const DELAYS = [
     { ms: 0, name: "Live" },
     { ms: 1000, name: "1 s later" },
@@ -79,7 +89,7 @@
     label="Background noise removal"
     value={app.simple.noise_removal}
     display={amountWord(app.simple.noise_removal)}
-    hint="Fans, typing and chatter. Turn it down if your voice sounds thin or watery."
+    hint="How much room noise Resona removes while you talk; between words is always silent. Lower keeps more of your natural voice."
     onchange={(v) => app.setSimple({ ...app.simple, noise_removal: v })}
   />
   <Slider
@@ -91,6 +101,19 @@
     hint="Adds depth and body, like a good studio mic. Lower sounds more like your bare mic."
     onchange={(v) => app.setSimple({ ...app.simple, richness: v })}
   />
+  <div class="recal">
+    <p id="vc-hint">
+      How do you really sound? Read a few sentences and see what your mic and Resona do to your
+      voice.
+    </p>
+    <button
+      class="btn primary"
+      aria-describedby="vc-hint"
+      onclick={() => (app.dialog = "voice-check")}
+    >
+      <Icon name="ear" size={18} /> Voice check
+    </button>
+  </div>
   <div class="recal">
     <p id="recal-hint">
       Moved somewhere new, or the noise changed? Resona re-learns the room in about 10 seconds.
@@ -119,6 +142,38 @@
     <div
       class="segs"
       role="radiogroup"
+      aria-label="What to hear"
+      aria-describedby="src-hint"
+      tabindex="-1"
+      onkeydown={(e) =>
+        roving(
+          e,
+          SOURCES.map((x) => x.raw),
+          raw,
+          setRaw,
+        )}
+    >
+      {#each SOURCES as x (x.name)}
+        <button
+          role="radio"
+          class="seg"
+          aria-checked={raw === x.raw}
+          tabindex={raw === x.raw ? 0 : -1}
+          onclick={() => setRaw(x.raw)}>{x.name}</button
+        >
+      {/each}
+    </div>
+    <p class="small" id="src-hint">
+      {#if raw}
+        Your microphone exactly as it is, with nothing added or taken away. Only you hear this: your
+        call still gets Resona.
+      {:else}
+        What others hear on your calls. Flip to Raw mic to judge the microphone itself.
+      {/if}
+    </p>
+    <div
+      class="segs"
+      role="radiogroup"
       aria-label="When to hear it"
       tabindex="-1"
       onkeydown={(e) =>
@@ -142,6 +197,15 @@
     <p class="small">
       Hearing yourself a moment later is easier: say a sentence, then listen to it.
     </p>
+    <p class="small playing" role="status">
+      {#if playingOn}
+        <Icon name="speaker" size={14} /> Playing on <strong>{playingOn}</strong>. It follows your
+        Windows speakers, so switch below.
+      {:else}
+        <Icon name="alert" size={14} /> No speakers or headphones to play on. Plug some in or pick them
+        below.
+      {/if}
+    </p>
   {/if}
   <Toggle
     id="compare"
@@ -154,6 +218,8 @@
     Record a test, or hear it as a phone caller would <Icon name="chevron" size={16} />
   </button>
 </section>
+
+<DevicesCard />
 
 <style>
   .hero {
@@ -233,6 +299,17 @@
   }
   .recal .btn {
     flex: none;
+  }
+  .playing {
+    overflow-wrap: anywhere;
+  }
+  .playing :global(svg) {
+    vertical-align: -2px;
+    margin-right: 2px;
+  }
+  .playing strong {
+    color: var(--text);
+    font-weight: 500;
   }
   .segs {
     display: flex;

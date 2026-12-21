@@ -24,7 +24,7 @@ Calibrate again when you move rooms or change microphones.
 |---|---|---|
 | Input trim | 0 dB | Set by Calibrate. Leave speech around −20 dBFS; the leveler only corrects ±6 dB. |
 | High-pass | 80 Hz, on | 100 Hz for laptop mics and Bluetooth (presets do this). |
-| AI noise removal | DFN3-LL, no attenuation limit | Lower the limit (20–35 dB, "Background noise removal" slider) if your voice sounds thin or "underwater". *Battery saver* uses RNNoise. |
+| AI noise removal | DFN3-LL; 24 dB attenuation limit while you talk, none between words | Lower it ("Background noise removal" slider) if your voice sounds thin or "underwater"; the **Voice check** measures this. Between words the gate is silent whatever the setting. *Battery saver* uses RNNoise. |
 | Voice gate | opens on 70 ms of VAD ≥ 0.6 (level can only veto); stays while VAD ≥ 0.35; exactly silent when closed | See below. |
 | De-hiss | up to −15 dB above 4.5 kHz and 10 kHz | Turns the top down to the mic's own hiss floor between the louder parts of words; opens in 2 ms for "s" sounds. Deeper (20–25 dB) for very hissy mics; off if your voice sounds dull. |
 | Mud cut | −1 dB @ 350 Hz | Boxy cut (−2 dB @ 900 Hz) for small rooms (Café enables it). |
@@ -59,7 +59,7 @@ When the gate is closed the call gets exact digital silence: no ducking, no comf
 * **Gate opens for colleagues or café chatter.** Use the *Café* or *Co-working* preset; lower
   "Ignore voices quieter than you by" towards 14–16 dB; recalibrate *while speaking at your normal
   level*.
-* **Voice sounds processed.** Turn "Background noise removal" down (or the attenuation limit to 25 dB) and "Voice warmth" to Natural.
+* **Voice sounds processed.** Run the **Voice check** (main screen): it measures how much the noise removal changes your voice and suggests settings. Otherwise turn "Background noise removal" down and "Voice warmth" to Natural. Flip **Raw mic** in Hear yourself to judge the mic itself.
 * **Hiss under your voice.** Check De-hiss is on (expert controls); raise its depth to 20–25 dB; turn the input trim down if your mic's gain is maxed out (cheap mics hiss most at full gain).
 * **Echo complaints on laptop speakers.** Use *Speaker mode* (Resona suggests it when your mic isn't
   a headset).
