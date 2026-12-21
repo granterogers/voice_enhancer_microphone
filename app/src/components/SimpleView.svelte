@@ -21,7 +21,7 @@
 
   const monitor = $derived(app.status?.monitor ?? false);
   const DELAYS = [
-    { ms: 0, name: "As I talk" },
+    { ms: 0, name: "Live" },
     { ms: 1000, name: "1 s later" },
     { ms: 3000, name: "3 s later" },
   ];

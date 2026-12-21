@@ -158,31 +158,36 @@
         onchange={(v) => app.edit((x) => (x.gate.release_ms = v))}
       />
       <Slider
-        id="a-range"
-        label="Duck depth"
-        min={-60}
-        max={-6}
-        step={1}
-        value={p.gate.range_db}
-        display={fmtDb(p.gate.range_db, 0)}
-        onchange={(v) => app.edit((x) => (x.gate.range_db = v))}
+        id="a-confirm"
+        label="Voice needed before opening"
+        min={30}
+        max={200}
+        step={10}
+        value={p.gate.confirm_ms}
+        display={fmtMs(p.gate.confirm_ms, 0)}
+        onchange={(v) => app.edit((x) => (x.gate.confirm_ms = v))}
       />
       <Slider
-        id="a-mute-after"
-        label="Full mute after"
-        min={500}
-        max={10000}
-        step={100}
-        value={p.gate.mute_after_ms}
-        display={`${(p.gate.mute_after_ms / 1000).toFixed(1)} s`}
-        onchange={(v) => app.edit((x) => (x.gate.mute_after_ms = v))}
+        id="a-lookahead"
+        label="Look-ahead (delay)"
+        min={80}
+        max={300}
+        step={10}
+        value={p.gate.lookahead_ms}
+        display={fmtMs(p.gate.lookahead_ms, 0)}
+        onchange={(v) => app.edit((x) => (x.gate.lookahead_ms = v))}
       />
       <Toggle
-        id="a-comfort"
-        label="Comfort noise"
-        hint="A faint hiss instead of digital silence when muted."
-        checked={p.gate.comfort_noise}
-        onchange={(v) => app.edit((x) => (x.gate.comfort_noise = v))}
+        id="a-transients"
+        label="Block snaps, claps and clicks"
+        checked={p.gate.reject_transients}
+        onchange={(v) => app.edit((x) => (x.gate.reject_transients = v))}
+      />
+      <Toggle
+        id="a-expander"
+        label="Push down room noise between words"
+        checked={p.expander_enabled}
+        onchange={(v) => app.edit((x) => (x.expander_enabled = v))}
       />
     </Section>
 

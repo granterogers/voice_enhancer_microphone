@@ -12,8 +12,7 @@ describe("mock host", () => {
     const g = new MockGate();
     expect(g.step(0, true)).toBe("open");
     expect(g.step(0.2, false)).toBe("hold");
-    expect(g.step(0.5, false)).toBe("ducked");
-    expect(g.step(2.0, false)).toBe("ducked");
+    expect(g.step(0.5, false)).toBe("muted");
     expect(g.step(3.0, false)).toBe("muted");
     expect(g.step(3.1, true)).toBe("open");
   });

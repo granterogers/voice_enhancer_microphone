@@ -405,7 +405,8 @@ fn self_test(seconds: f64) -> anyhow::Result<bool> {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let stats = vb.run(&mut engine, &stop)?;
     let st = ctl.status();
-    let ok = stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 35.0 + 1e-3;
+    let ok =
+        stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 245.0 + 1e-3;
     println!(
         "self-test: {} — {:.0} s simulated, underruns {}, output rms {:.4}, latency {:.1} ms, ML: {}",
         if ok { "PASS" } else { "FAIL" },

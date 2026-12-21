@@ -288,6 +288,14 @@ impl Engine {
     pub fn talker_db(&self) -> Option<f32> {
         self.chain.gate.talker_db()
     }
+    /// The newest speech probability from the VAD.
+    pub fn vad(&self) -> f32 {
+        self.ml.vad()
+    }
+    /// Openings the gate refused because of an impulsive transient (snap, clap, key click).
+    pub fn gate_transient_vetoes(&self) -> u64 {
+        self.chain.gate.transient_vetoes
+    }
     pub fn gate_openings(&self) -> u64 {
         self.chain.gate.openings
     }
@@ -377,7 +385,6 @@ impl Engine {
         self.raw.process(output, &mut self.raw_buf);
 
         let in_level = self.chain.process_pre(output);
-        self.chain.gate.push_raw(output);
         let vad = self.ml.process(output);
         let denoised_rms = resona_dsp::util::rms(output);
         self.calibration_step(in_level.rms);

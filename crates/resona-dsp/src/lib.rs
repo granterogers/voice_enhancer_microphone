@@ -8,6 +8,7 @@ pub mod compressor;
 pub mod dc;
 pub mod deesser;
 pub mod dehiss;
+pub mod expander;
 pub mod gate;
 pub mod leveler;
 pub mod limiter;

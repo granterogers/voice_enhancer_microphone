@@ -21,8 +21,8 @@ One line each: decision — reason. Newest at the bottom of each section.
 ## Real-time engine
 
 - DeepFilterNet always runs on the inference worker thread (never inline) — tract allocates on every call, which violates the no-allocation rule on the audio thread; Auto placement checks `realtime_safe()` first.
-- The worker adds one block (10 ms) of pipeline latency; late results fall back to dry × attenuation-limit gain instead of glitching — prevents dropouts when the CPU stalls.
-- Default chain latency is 31.8 ms (DFN3-LL 10 ms + worker 10 ms + pre-roll 10 ms + limiter 1.8 ms) — inside the 35 ms budget; standard DFN3 (+20 ms) is offered as "Studio" with the higher latency shown in the UI.
+- The worker adds one block (10 ms) of pipeline latency; a late result fades to silence (since 1.3; before, dry × attenuation-limit gain) instead of glitching.
+- Default chain latency was 31.8 ms (DFN3-LL 10 ms + worker 10 ms + pre-roll 10 ms + limiter 1.8 ms) until 1.3, when the voice-only gate's 200 ms look-ahead raised it to ≈ 222 ms (see "Voice-only gate (1.3)").
 - Parameters go through `ArcSwap` + a generation counter, meters through an `rtrb` ring, model swaps through an `rtrb` ring with a "graveyard" ring back — nothing is freed or locked on the audio thread.
 - Clock drift is corrected by a Hermite resampler driven by a PI controller on the render-ring fill (±0.3 % clamp) — standard approach, cheap, artifact-free at the ppm level.
 - Format conversion uses a windowed-sinc resampler to/from 48 kHz — device rates of 44.1/16/96 kHz are common.
@@ -43,6 +43,57 @@ One line each: decision — reason. Newest at the bottom of each section.
 - Raw-input onset hint: the gate sees the denoised signal ~20 ms after the raw input, so a raw voice-band frame within 3 dB of the talker level that jumped 12 dB above the previous 30 ms (two frames running) opens the gate early — 20 ms of extra pre-roll without extra latency. Café onsets went from 9/12 to 11–12/12.
 - The leveler's detector is K-weighted (BS.1770) — "−18 dBFS RMS" then lands on −18 LUFS even when the denoiser dulls speech (café), which the loudness check measures.
 - Manual mute fades over 10 ms; full mute after 2.5 s silence fades with a 100 ms time constant — click-free.
+
+### Voice-only gate (1.3)
+
+Users heard hiss between words and could snap their fingers into a call. The causes were in the
+gate: energy alone could open it, it looked only 10 ms ahead, it ducked (−30 dB) for 2.5 s before
+muting, and it sat *before* the compressor, leveler and saturation, which lifted what it let
+through. 1.3 replaces it, following a research review of commercial voice gates and the
+literature. Everything in this section supersedes the energy-opening, duck/mute and raw-onset
+bullets above.
+
+- **The voice detector is the authority; level can only veto.** Opening needs `confirm_ms` (70 ms)
+  of Silero ≥ `vad_open` (0.6) *and* a voice-band level above floor + 12 dB and within
+  `talker_rel_db` of the calibrated talker. Energy never opens the gate.
+- **Look-ahead 200 ms.** Silero needs ~32 ms of audio plus 70 ms of confirmation before the gate
+  can trust a word, and on a soft or breathy start its probability rises up to ~80 ms after the
+  word begins. The main signal is delayed 200 ms, so the opening is back-dated to where the
+  probability (minus Silero's window) and the level started rising, then 30 ms more. First
+  syllables are kept although the decision is late. 160 ms (the review's suggestion) still lost
+  the first 30 ms of one sentence in four of the eight office/street mixes; 200 ms keeps 96/96,
+  and confirming after 50 ms instead of 70 ms kept only 94/96. Cost: in-engine latency goes from
+  ~32 ms to ~222 ms. That is fine on Teams/Zoom/Meet (one-way latency there is 150–300 ms already) and was
+  the owner's explicit trade ("there might be a little bit of a lag, that's okay").
+- **Closed is exactly 0.0.** The gate multiplies last, after the limiter. Nothing after it can
+  lift residue, and a closed gate writes bit-exact zeros (no duck, no comfort noise). Fades are
+  raised-cosine: 8 ms in, 60 ms out. Hold is 250 ms (Silero ≥ `vad_stay` 0.35 *and* a level within
+  `talker_rel_db` of the talker extends it), and the gate stays open at least 200 ms. The level
+  condition on hold stops café babble, which keeps Silero up, from holding the gate open
+  indefinitely (measured: one opening held for 74 s of babble without it).
+- **Transient veto.** On 1 ms sub-blocks of the raw input, a rise of ≥ 18 dB over the previous
+  10 ms that decays ≥ 25 dB within 40 ms is an impulse (snap, clap, key). It blocks opening for
+  120 ms. A voicing check (normalised autocorrelation ≥ 0.45 at a 70–400 Hz pitch lag, in 4 of the
+  last 8 blocks) is also required to open while transient rejection is on.
+- **A late ML block outputs silence, not raw audio.** It fades to 0 over 1 ms, where it used to
+  mix in raw mic audio at −35 dB.
+- **Downward expander** after the gate's delay (voice-band detector, floor + 8 dB, 1:2, ≤ 12 dB,
+  2/30/80 ms attack/hold/release) pushes residue between words down while the gate is open.
+- **The leveler learns only on confirmed speech** (gate fully open and delayed Silero ≥
+  `vad_open`), so pauses and breaths never pump it up.
+- **No attenuation limit.** DeepFilterNet's limit is 100 dB (none) and the post-filter is on
+  (β 0.02). The Simple "Background noise removal" slider now spans 10–100 dB.
+- **DeepFilterNet3-LL stays the default.** The review suggested the standard DFN3 model. Measured
+  here on office speech at 20 dB SNR (AI stages only, against high-passed clean speech), DFN3
+  scored 4.6 dB SI-SDR and DFN3-LL 14.4 dB. DFN3 cut clean speech by up to 9 dB around 1 kHz
+  (coherence 0.6 vs 0.99). Until that is understood (probably our streaming of its two look-ahead
+  frames), LL is the default and the Studio preset uses it too.
+- **Settings migrate.** `chain_version` (2) marks parameters saved for this chain. Older files get
+  the new gate, denoiser and expander defaults, but keep the user's input trim, high-pass,
+  warmth, loudness, a battery-saver/no-AI choice and limiter ceiling.
+- **Eval:** pauses between sentences must be ≥ 99 % exact zeros (office/street, at every SNR) and
+  ≤ −90 dBFS. A new noise-only scene of snaps, claps and key clicks at −10 to +20 dB relative to
+  speech must produce 0 openings and 0 non-zero output samples.
 
 ## Evaluation
 

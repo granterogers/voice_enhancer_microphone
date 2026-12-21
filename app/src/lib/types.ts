@@ -9,14 +9,13 @@ export interface GateParams {
   open_margin_db: number;
   vad_open: number;
   vad_stay: number;
+  confirm_ms: number;
   lookahead_ms: number;
   attack_ms: number;
   hold_ms: number;
   release_ms: number;
-  range_db: number;
-  mute_after_ms: number;
-  comfort_noise: boolean;
   talker_rel_db: number;
+  reject_transients: boolean;
 }
 
 export interface EqParams {
@@ -57,6 +56,7 @@ export interface EngineParams {
   denoise_enabled: boolean;
   atten_limit_db: number;
   gate: GateParams;
+  expander_enabled: boolean;
   dehiss_enabled: boolean;
   dehiss_db: number;
   eq: EqParams;
@@ -72,6 +72,7 @@ export interface EngineParams {
   limiter_enabled: boolean;
   limiter_ceiling_db: number;
   bypass_all: boolean;
+  chain_version: number;
 }
 
 /** The four Simple-view controls, each 0..1. */

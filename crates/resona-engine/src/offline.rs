@@ -52,9 +52,20 @@ pub fn measure_latency(mut params: EngineParams) -> anyhow::Result<(usize, usize
     for (i, o) in x.chunks(HOP).zip(y.chunks_mut(HOP)) {
         e.process_block(i, o);
     }
+    // Cross-correlation over the impulses only (x is zero elsewhere), up to 400 ms of lag.
+    let taps: Vec<(usize, f64)> = x
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| **v != 0.0)
+        .map(|(i, v)| (i, *v as f64))
+        .collect();
     let mut best = (0usize, f64::MIN);
-    for lag in 0..(HOP * 8) {
-        let c: f64 = (0..n - lag).map(|i| x[i] as f64 * y[i + lag] as f64).sum();
+    for lag in 0..(HOP * 40) {
+        let c: f64 = taps
+            .iter()
+            .filter(|(i, _)| i + lag < n)
+            .map(|(i, v)| v * y[i + lag] as f64)
+            .sum();
         if c > best.1 {
             best = (lag, c);
         }

@@ -44,7 +44,8 @@ fn engine_check(seconds: f64) -> anyhow::Result<(bool, String)> {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let stats = vb.run(&mut engine, &stop)?;
     let st = ctl.status();
-    let ok = stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 35.0 + 1e-3;
+    let ok =
+        stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 245.0 + 1e-3;
     Ok((
         ok,
         format!(

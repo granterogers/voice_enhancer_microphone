@@ -67,15 +67,16 @@ describe("simple controls", () => {
   });
   it("matches params.rs for the defaults", () => {
     const s = simpleFromParams(P);
-    expect(s.noise_removal).toBeCloseTo((35 - 10) / 50);
+    expect(s.noise_removal).toBeCloseTo(1);
+    expect(s.sensitivity).toBeCloseTo(0.5);
     expect(s.loudness).toBeCloseTo((-18 + 24) / 12);
   });
   it("clamps and does not mutate the input", () => {
     const before = JSON.stringify(P);
     const p = applySimple(P, { noise_removal: 5, sensitivity: -1, richness: NaN, loudness: 0.5 });
     expect(JSON.stringify(P)).toBe(before);
-    expect(p.atten_limit_db).toBe(60);
-    expect(p.gate.open_margin_db).toBe(20);
+    expect(p.atten_limit_db).toBe(100);
+    expect(p.gate.vad_open).toBeCloseTo(0.8);
     expect(p.eq.presence_db).toBe(2);
     expect(p.gate.vad_stay).toBeLessThanOrEqual(p.gate.vad_open);
   });

@@ -28,17 +28,21 @@ which Teams, Zoom and Meet select as their microphone. Nothing leaves the machin
 
 1. Input trim + DC blocker (input meter)
 2. High-pass 80 Hz, 18 dB/oct
-3. DeepFilterNet3-LL (attenuation limit 35 dB) — on the inference worker
-4. Voice gate (§4 of the brief) — pre-roll delay, energy + Silero VAD, talker-relative thresholds
-5. Mud cut −3 dB @ 300 Hz (optional boxy cut @ 900 Hz)
-6. Warmth +2 dB low shelf @ 150 Hz
-7. Presence +3 dB @ 4 kHz
-8. Air +2 dB high shelf @ 11 kHz (auto-off at ≤ 16 kHz input)
-9. De-esser, split band, auto threshold, ≤ 6 dB
-10. Compressor 3:1, 8/80 ms, 6 dB knee, auto make-up (gain-reduction meter)
-11. Parallel saturation 15 % + exciter −20 dB
-12. Leveler −18 dBFS RMS, ±6 dB, 2 s, frozen while the gate is closed
+3. DeepFilterNet3-LL (no attenuation limit, post-filter β 0.02), on the inference worker, plus
+   Silero VAD
+4. Voice gate decision (Silero decides, level and a transient/voicing check can only veto),
+   then the 200 ms look-ahead delay
+5. Downward expander (floor + 8 dB, 1:2, ≤ 12 dB)
+6. De-hiss (two dynamic high shelves keyed on the raw mic's hiss floor)
+7. Mud cut −1 dB @ 350 Hz (optional boxy cut @ 900 Hz)
+8. De-esser, split band, auto threshold, ≤ 6 dB
+9. Compressor 3:1, 10/100 ms, 6 dB knee, auto make-up (gain-reduction meter)
+10. Warmth +4.5 dB low shelf @ 180 Hz, presence +2.4 dB @ 3 kHz (air off by default)
+11. Parallel saturation 24 %
+12. Leveler −18 dBFS RMS, ±6 dB, 2 s, learns only on confirmed speech
 13. True-peak limiter −1 dBTP, 1.5 ms look-ahead, 50 ms release (output meter)
+14. Voice gate gain, the last multiply: raised-cosine 8 ms in / 60 ms out, exactly 0.0 when
+    closed (see DECISIONS, "Voice-only gate (1.3)")
 
 Every stage has a click-free bypass (`BypassFade`), every parameter is smoothed, and there is a
 time-aligned global A/B bypass.
@@ -65,8 +69,8 @@ How the audio thread stays allocation-free:
 * Device rebuilds: the control thread builds the new `Stream` (and any resampler for its rate)
   and passes it in; the old one goes back through a garbage ring.
 * Inference: tract allocates per call, so DeepFilterNet always runs on the worker; results come
-  back with sequence numbers, and a late block falls back to the time-aligned dry signal × the
-  attenuation limit (no glitch, counted as `late_blocks`).
+  back with sequence numbers, and a late block fades to silence (no raw audio leaks into the
+  call; counted as `late_blocks`).
 * A counting global allocator in `tests/soak.rs` asserts zero allocations on the audio thread
   across simulated hours with device unplugs, format changes and parameter fuzzing.
 
@@ -76,9 +80,9 @@ How the audio thread stays allocation-free:
 |---|---|
 | DeepFilterNet3-LL algorithmic | 10.0 |
 | Worker pipeline (one block) | 10.0 |
-| Gate pre-roll | 10.0 |
+| Gate look-ahead | 200.0 |
 | Limiter look-ahead + TP filter | 1.8 |
-| **In-engine total** | **31.8** |
+| **In-engine total** | **≈ 222** |
 | + output ring target (drift headroom) | 10 |
 | + device periods (IAudioClient3: ~2–3 ms each, standard: 10 ms each) | 5–20 |
 

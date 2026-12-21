@@ -32,12 +32,14 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 |---|---|---|
 | 2.1 | Header pill | "Live in Microsoft Teams" (or Zoom) within ~2 s |
 | 2.2 | Talk with a fan / keyboard / music in the room | Background inaudible in the recording; voice natural; no clipped first words |
-| 2.3 | Stop talking for 3 s | Orb: Live → Listening… (indigo) → Auto-muted (grey) |
+| 2.3 | Stop talking for 1 s | Orb: Live → Listening… → Auto-muted (grey) within ~0.3 s; the call hears nothing at all (digital silence, no hiss) |
+| 2.3a | Not talking: snap your fingers, clap, type, tap the desk near the mic | The orb stays Auto-muted; nothing reaches the call |
+| 2.3b | Start a sentence with a soft sound ("Hello", "So…", "Fine") | The first syllable is there in full; the call hears you ~0.25 s late |
 | 2.4 | Ctrl+Alt+M with the window in the background | Muted (red ring); the call hears silence within 10 ms, no click; press again to unmute |
 | 2.5 | Tray menu → Mute microphone | Same as 2.4; checkmark follows |
 | 2.6 | Ctrl+Alt+B (compare) | Raw mic audible in the call; orb outline; press again to return |
-| 2.7 | Switch presets during speech | No clicks or dropouts; Studio shows "+20 ms" in the latency readout |
-| 2.8 | Footer latency | 35–55 ms total (engine 31.8 + device buffers) |
+| 2.7 | Switch presets during speech | No clicks or dropouts |
+| 2.8 | Footer latency | ≈ 230–250 ms total (engine ≈ 222 incl. the gate's 200 ms look-ahead, + device buffers) |
 | 2.9 | Leave the call, wait 60 s | Label "Standing by"; the meters keep moving while the window is open; close the window to the tray and CPU drops (Task Manager) |
 
 ## 3. Devices
@@ -57,7 +59,7 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 |---|---|---|
 | 4.1 | Hear yourself → Record 10 s, then Play "With Resona" / "Without Resona" | Plays through speakers/headphones (never into the call); Without = raw mic, With = processed |
 | 4.2 | Close the panel, reopen | Recording gone (privacy); Listen as and delay remembered |
-| 4.2a | Main screen → Hear yourself → **Listen to my voice**, then "3 s later" | Say a sentence; you hear it 3 s later in headphones; switching back to "As I talk" is immediate |
+| 4.2a | Main screen → Hear yourself → **Listen to my voice**, then "3 s later" | Say a sentence; you hear it 3 s later in headphones; switching back to "Live" is immediate (≈ 0.25 s behind you) |
 | 4.2c | Move to a noisier room, main screen → **Recalibrate** | Calibration runs (stay quiet, then talk); the gate stops opening for the new room's noise |
 | 4.2b | Main screen, Background noise removal and Voice warmth sliders | Each change is audible in the monitor within a second; Warm/Rich sounds fuller without adding hiss |
 | 4.3 | Live monitor with headphones, delay **Live**, Listen as **Resona output** | You hear yourself almost at once (readout ≈ 40–70 ms); nothing extra in the call |

@@ -92,10 +92,7 @@ test.describe("simple view", () => {
     await listen.click();
     await expect(listen).toHaveAttribute("aria-checked", "true");
     const when = page.getByRole("radiogroup", { name: "When to hear it" });
-    await expect(when.getByRole("radio", { name: "As I talk" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await expect(when.getByRole("radio", { name: "Live" })).toHaveAttribute("aria-checked", "true");
     await when.getByRole("radio", { name: "3 s later" }).click();
     await expect(when.getByRole("radio", { name: "3 s later" })).toHaveAttribute(
       "aria-checked",

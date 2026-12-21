@@ -18,9 +18,10 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
 
 * **AI noise removal** — [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) (low-latency
   model by default) removes keyboards, fans, traffic and dogs. RNNoise for battery saving.
-* **Auto-mute voice gate** — opens on your voice (Silero VAD + level), holds through pauses,
-  ducks then fully mutes after 2.5 s. 10 ms pre-roll so first syllables aren't clipped. It learns
-  your level so quieter background voices don't open it.
+* **Voice-only gate** — only your voice opens the mic (Silero VAD decides; finger snaps,
+  claps and key clicks are rejected), and between sentences the call gets digital silence,
+  exactly zero. It looks 200 ms ahead so first syllables aren't clipped, and learns your level
+  so quieter background voices don't open it.
 * **Broadcast voice chain** — high-pass, mud/boxiness cuts, warmth, presence, air, de-esser,
   compressor, gentle saturation, a −18 dBFS leveler and a true-peak limiter.
 * **Made for calls** — global mute hotkey (Ctrl+Alt+M), A/B compare with the raw mic, "Live in

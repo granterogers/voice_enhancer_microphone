@@ -2,8 +2,8 @@
 //!
 //! Worker mode adds a fixed one-block pipeline delay: block *n* is handed to the worker and the
 //! result of block *n−1* is collected. Results carry sequence numbers so a late result is never
-//! played out of order; if the worker misses its deadline the aligned dry signal (attenuated by
-//! the attenuation limit) is used for that block and the miss is counted.
+//! played out of order; if the worker misses its deadline the block fades to silence (never the
+//! raw microphone: that would be a burst of room noise) and the miss is counted.
 
 use crate::delay::DelayLine;
 use resona_ai::bench::{time_calls, Timing};
@@ -101,7 +101,7 @@ pub struct MlStage {
     dec: Decimate3,
     dec_buf: [f32; HOP / 3],
     fade: BypassFade,
-    atten_lin: f32,
+    last_out: f32,
     last_vad: f32,
     stats: Arc<MlStats>,
     decision: String,
@@ -272,8 +272,7 @@ impl MlStage {
                 } else {
                     (VadLink::None, None)
                 };
-                let mut s =
-                    Self::assemble(Den::Inline(den), vl, kind, dlat, stats, atten_db, decision);
+                let mut s = Self::assemble(Den::Inline(den), vl, kind, dlat, stats, decision);
                 s.vad_worker = link;
                 return Ok(s);
             }
@@ -314,9 +313,7 @@ impl MlStage {
             }
             MlMode::Auto => unreachable!(),
         };
-        Ok(Self::assemble(
-            den, vad, kind, latency, stats, atten_db, decision,
-        ))
+        Ok(Self::assemble(den, vad, kind, latency, stats, decision))
     }
 
     fn assemble(
@@ -325,7 +322,6 @@ impl MlStage {
         kind: DenoiserKind,
         latency: usize,
         stats: Arc<MlStats>,
-        atten_db: f32,
         decision: String,
     ) -> Self {
         Self {
@@ -339,7 +335,7 @@ impl MlStage {
             dec: Decimate3::new(),
             dec_buf: [0.0; HOP / 3],
             fade: BypassFade::new(true, SAMPLE_RATE),
-            atten_lin: resona_dsp::db_to_lin(-atten_db),
+            last_out: 0.0,
             last_vad: 0.0,
             stats,
             decision,
@@ -372,7 +368,6 @@ impl MlStage {
     /// Attenuation limit. For inline/sync denoisers it is applied directly; worker-owned models
     /// keep the value they were built with (the controller rebuilds the stage on change).
     pub fn set_attenuation_limit_db(&mut self, db: f32) {
-        self.atten_lin = resona_dsp::db_to_lin(-db);
         match &mut self.den {
             Den::Inline(d) => d.set_attenuation_limit_db(db),
             Den::Sync { den, .. } => den.set_attenuation_limit_db(db),
@@ -446,13 +441,19 @@ impl MlStage {
                     if want > 0 {
                         self.stats.late_blocks.fetch_add(1, Ordering::Relaxed);
                     }
-                    // Fallback: aligned dry signal at the attenuation floor.
-                    for (b, d) in buf.iter_mut().zip(self.dry_buf.iter()) {
-                        *b = d * self.atten_lin;
+                    // Fallback: fade from the last delivered sample to silence over 1 ms.
+                    let last = self.last_out;
+                    for (i, b) in buf.iter_mut().enumerate() {
+                        *b = if i < 48 {
+                            last * (1.0 - i as f32 / 48.0)
+                        } else {
+                            0.0
+                        };
                     }
                 }
             }
         }
+        self.last_out = buf[HOP - 1];
         // Bypass crossfade against the aligned dry signal.
         if !self.fade.fully_enabled() {
             self.fade.mix(&self.dry_buf, buf);

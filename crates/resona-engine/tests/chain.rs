@@ -191,25 +191,38 @@ fn default_preset_latency_within_budget() {
         (measured as i64 - reported as i64).abs() <= 48,
         "measured {measured} reported {reported}"
     );
-    assert!(ms <= 35.0, "default in-engine latency {ms} ms > 35 ms");
+    // DeepFilterNet3 LL (~20 ms) + worker block (10 ms) + the gate's look-ahead (200 ms) +
+    // limiter.
+    assert!(ms <= 245.0, "default in-engine latency {ms} ms > 245 ms");
 }
 
 #[test]
-fn voice_passes_and_silence_is_muted() {
+fn voice_passes_and_non_speech_stays_exactly_silent() {
     let n = 48_000 * 6;
     let x: Vec<f32> = (0..n)
         .map(|i| voice_like(i as f64 / 48_000.0) as f32)
         .collect();
-    let (y, _e) = resona_engine::offline::process_buffer(light(), &x, Some(-70.0)).unwrap();
-    // Voice during the first phrase is transmitted.
     let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
-    assert!(rms(&y[4800..48_000]) > 0.01);
-    // Long silence (≥ 2.5 s after hold + release) is fully muted.
+    // Gate off: the chain passes the voice.
     let mut p = light();
-    p.gate.mute_after_ms = 600.0;
-    let mut x2 = x.clone();
-    x2[48_000 * 2..].iter_mut().for_each(|v| *v = 0.0);
-    let (y2, _) = resona_engine::offline::process_buffer(p, &x2, Some(-70.0)).unwrap();
-    let tail = &y2[48_000 * 4..];
-    assert!(rms(tail) < 1e-4, "{}", rms(tail));
+    p.gate.enabled = false;
+    let (y, _e) = resona_engine::offline::process_buffer(p, &x, Some(-70.0)).unwrap();
+    assert!(rms(&y[4800..48_000]) > 0.01);
+    // Gate on: whenever the gate is closed (before and after this block), the block is exactly
+    // zero: the gate is the chain's last multiply, so nothing after it lifts residual noise.
+    let (mut e, _c) = create(light(), MlMode::Sync, true).unwrap();
+    e.calibrate_floor(-70.0);
+    let mut out = [0.0f32; HOP];
+    let mut was_closed = true;
+    let mut closed_blocks = 0;
+    for chunk in x.chunks(HOP) {
+        e.process_block(chunk, &mut out);
+        let closed = e.gate_state() == resona_dsp::gate::GateState::Muted;
+        if closed && was_closed {
+            closed_blocks += 1;
+            assert!(out.iter().all(|&v| v == 0.0));
+        }
+        was_closed = closed;
+    }
+    assert!(closed_blocks > 100, "{closed_blocks}");
 }

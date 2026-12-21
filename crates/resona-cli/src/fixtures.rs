@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 pub const FS: f32 = 48_000.0;
 pub const SNRS: [f32; 4] = [20.0, 10.0, 5.0, 0.0];
 pub const SCENES: [&str; 3] = ["cafe", "office", "street"];
+/// The noise-only scene of snaps, claps and key clicks.
+pub const TRANSIENTS: &str = "transients";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Utterance {
@@ -169,6 +171,69 @@ fn add(dst: &mut [f32], src: &[f32], at: usize, gain: f32) {
             *d += v * gain;
         }
     }
+}
+
+/// Noise-only scene of sounds that must never open the gate: finger snaps, claps and key clicks
+/// in a quiet room, one every 0.6–1.6 s, each peaking from 10 dB below to 20 dB above the speech
+/// level (`speech_rms`).
+pub fn transients(n: usize, speech_rms: f32, seed: u64) -> Vec<f32> {
+    let mut g = Gen::new(seed);
+    let mut x: Vec<f32> = (0..n).map(|_| g.pink() * speech_rms * 0.01).collect();
+    let mut t = (1.0 * FS) as usize;
+    let mut kind = 0;
+    let mut bp_hi = Biquad::new(Coefs::highpass(1500.0, 0.707, FS));
+    let mut bp_lo = Biquad::new(Coefs::lowpass(4500.0, 0.707, FS));
+    let mut hp = Biquad::new(Coefs::highpass(1500.0, 0.707, FS));
+    while t < n {
+        let len = (0.08 * FS) as usize;
+        let ev: Vec<f32> = match kind % 3 {
+            // Finger snap: a band-limited crack with a short ring around 2–3 kHz.
+            0 => {
+                let f = 2000.0 + 1000.0 * g.uniform();
+                (0..len)
+                    .map(|i| {
+                        let e = (-(i as f32) / (0.004 * FS)).exp();
+                        (bp_lo.tick(bp_hi.tick(g.white())) * 1.5
+                            + (2.0 * std::f32::consts::PI * f * i as f32 / FS).sin() * 0.5)
+                            * e
+                    })
+                    .collect()
+            }
+            // Clap: two broadband bursts 8 ms apart, longer decay.
+            1 => (0..len)
+                .map(|i| {
+                    let a = (-(i as f32) / (0.009 * FS)).exp();
+                    let j = i as f32 - 0.008 * FS;
+                    let b = if j >= 0.0 {
+                        (-j / (0.009 * FS)).exp()
+                    } else {
+                        0.0
+                    };
+                    g.white() * (a + 0.7 * b)
+                })
+                .collect(),
+            // Key click: a short high-passed tick.
+            _ => (0..len)
+                .map(|i| hp.tick(g.white()) * (-(i as f32) / (0.0015 * FS)).exp())
+                .collect(),
+        };
+        kind += 1;
+        // Peak 10 ms RMS of the event at speech −10 … +20 dB.
+        let peak = ev
+            .chunks((0.01 * FS) as usize)
+            .map(rms)
+            .fold(0.0f32, f32::max)
+            .max(1e-9);
+        let level_db = -10.0 + 30.0 * g.uniform();
+        add(
+            &mut x,
+            &ev,
+            t,
+            speech_rms * 10f32.powf(level_db / 20.0) / peak,
+        );
+        t += ((0.6 + 1.0 * g.uniform()) * FS) as usize;
+    }
+    x
 }
 
 /// Synthesise one noise scene of length `n`.
@@ -335,6 +400,15 @@ pub fn generate(out: &Path, tts: Option<&Path>) -> anyhow::Result<Manifest> {
             });
         }
     }
+    // Snaps, claps and key clicks: noise-only (they must never open the gate).
+    let tr = transients(clean.len(), speech_rms, 200);
+    let f = "noise_transients.wav".to_string();
+    wav::write_48k_mono_f32(&out.join(&f), &tr)?;
+    noise_only.push(Mix {
+        file: f,
+        scene: TRANSIENTS.to_string(),
+        snr_db: 0.0,
+    });
     let man = Manifest {
         clean: "clean.wav".into(),
         speech_source: source,
