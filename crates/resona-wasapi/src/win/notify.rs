@@ -6,8 +6,8 @@ use std::sync::Arc;
 use windows::core::{implement, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, eRender, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
-    IMMNotificationClient_Impl, DEVICE_STATE,
+    eCapture, eCommunications, eRender, EDataFlow, ERole, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, DEVICE_STATE,
 };
 use windows::Win32::System::Threading::SetEvent;
 
