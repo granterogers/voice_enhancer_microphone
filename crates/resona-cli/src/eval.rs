@@ -1,6 +1,6 @@
 //! `resona-cli eval`: quality and behaviour metrics against ground truth (§7.3).
 
-use crate::fixtures::{Manifest, FS};
+use crate::fixtures::{Manifest, FS, TRANSIENTS};
 use crate::metrics::*;
 use crate::wav;
 use resona_ai::bench::Timing;
@@ -27,8 +27,9 @@ pub struct MixResult {
     /// Same metric against the clean reference (includes what the denoiser removes).
     pub worst_onset_vs_clean_db: f64,
     pub silence_rms_db: f64,
-    pub muted_rms_db: f64,
-    pub muted_regions: usize,
+    /// Share of samples that are exactly 0.0 in the pauses between sentences (after hold and
+    /// fade-out, before the next look-ahead), percent.
+    pub silence_zero_pct: f64,
     pub loudness_lufs: f64,
     pub chatter_per_10s: f64,
 }
@@ -39,6 +40,8 @@ pub struct ChatterResult {
     pub openings: u64,
     pub seconds: f64,
     pub per_10s: f64,
+    /// Output samples that aren't exactly 0.0 (after the first second).
+    pub nonzero_samples: u64,
 }
 
 #[derive(Serialize, Debug, Clone)]
@@ -246,20 +249,18 @@ pub fn run(
                 ok += 1;
             }
         }
-        // Silence floor: after hold + release, before the next onset (minus pre-roll).
+        // Pauses: after hold + fade-out (+ 0.35 s for the speech tail), until the pre-roll before
+        // the next sentence. The gate is closed there, so the output should be exactly zero.
         let mut silence: f64 = -200.0;
-        let mut muted: f64 = -200.0;
-        let mut muted_regions = 0;
+        let (mut zeros, mut total) = (0usize, 0usize);
         for w in man.utterances.windows(2) {
             let start = w[0].offset_s + (gp.hold_ms + gp.release_ms) as f64 * 1e-3 + 0.35;
-            let end = w[1].onset_s - gp.lookahead_ms as f64 * 1e-3 - 0.05;
+            let end = w[1].onset_s - 0.1;
             if end - start > 0.1 {
-                silence = silence.max(floor_db(region(&full, start, end)));
-            }
-            let mstart = w[0].offset_s + gp.mute_after_ms as f64 * 1e-3 + 0.2 + 0.8;
-            if end - mstart > 0.2 {
-                muted = muted.max(floor_db(region(&full, mstart, end)));
-                muted_regions += 1;
+                let seg = region(&full, start, end);
+                silence = silence.max(floor_db(seg));
+                zeros += seg.iter().filter(|v| **v == 0.0).count();
+                total += seg.len();
             }
         }
         // Chatter in noise-only regions of the mix (≥ 0.5 s away from any utterance).
@@ -305,8 +306,7 @@ pub fn run(
             worst_onset_deficit_db: worst,
             worst_onset_vs_clean_db: worst_clean,
             silence_rms_db: silence,
-            muted_rms_db: muted,
-            muted_regions,
+            silence_zero_pct: zeros as f64 / total.max(1) as f64 * 100.0,
             loudness_lufs: short_term_lufs(&full, &mask),
             chatter_per_10s: if quiet_s > 0.0 {
                 openings as f64 / quiet_s * 10.0
@@ -315,9 +315,9 @@ pub fn run(
             },
         };
         eprintln!(
-            "{:>6} {:>3} dB: SI-SDR {:+6.2} → {:+6.2} ({:+5.2}), onsets {}/{} (worst {:+.1} dB, vs clean {:+.1}), silence {:.1} dBFS, muted {:.1} dBFS, {:.1} LUFS, chatter {:.2}/10 s",
+            "{:>6} {:>3} dB: SI-SDR {:+6.2} → {:+6.2} ({:+5.2}), onsets {}/{} (worst {:+.1} dB, vs clean {:+.1}), silence {:.1} dBFS ({:.1} % zero), {:.1} LUFS, chatter {:.2}/10 s",
             r.scene, r.snr_db, r.si_sdr_noisy, r.si_sdr_processed, r.si_sdr_improvement, r.onsets_ok, r.onsets_total,
-            r.worst_onset_deficit_db, r.worst_onset_vs_clean_db, r.silence_rms_db, r.muted_rms_db, r.loudness_lufs, r.chatter_per_10s
+            r.worst_onset_deficit_db, r.worst_onset_vs_clean_db, r.silence_rms_db, r.silence_zero_pct, r.loudness_lufs, r.chatter_per_10s
         );
         results.push(r);
     }
@@ -342,7 +342,8 @@ pub fn run(
             .collect();
         s.calibrate_with_speech(&noise[..(3.0 * FS) as usize], &cal_speech);
         let before = s.engine.gate_openings();
-        let (_, _) = s.process(&noise);
+        let vetoes = s.engine.gate_transient_vetoes();
+        let (out, _) = s.process(&noise);
         let openings = s.engine.gate_openings() - before;
         let seconds = noise.len() as f64 / FS as f64;
         let c = ChatterResult {
@@ -350,10 +351,18 @@ pub fn run(
             openings,
             seconds,
             per_10s: openings as f64 / seconds * 10.0,
+            // Skip the first second: the tail of the calibration speech is still leaving the
+            // look-ahead delay and fading out.
+            nonzero_samples: out.iter().skip(FS as usize).filter(|v| **v != 0.0).count() as u64,
         };
         eprintln!(
-            "chatter {:>6}: {} openings in {:.0} s ({:.2}/10 s)",
-            c.scene, c.openings, c.seconds, c.per_10s
+            "chatter {:>10}: {} openings in {:.0} s ({:.2}/10 s), {} non-zero samples, {} transients vetoed",
+            c.scene,
+            c.openings,
+            c.seconds,
+            c.per_10s,
+            c.nonzero_samples,
+            s.engine.gate_transient_vetoes() - vetoes
         );
         chatter.push(c);
     }
@@ -446,25 +455,39 @@ pub fn run(
         .map(|r| r.silence_rms_db)
         .fold(f64::MIN, f64::max);
     add(
-        "Silence floor, ducked, gate scope (max dBFS)".into(),
+        "Silence between sentences, gate scope (max dBFS)".into(),
         worst_sil,
-        "≤ −60 dBFS".into(),
-        worst_sil <= -60.0,
-    );
-    let worst_mute = results
-        .iter()
-        .filter(|r| gate_scope(r) && r.muted_regions > 0)
-        .map(|r| r.muted_rms_db)
-        .fold(f64::MIN, f64::max);
-    add(
-        "Silence floor, fully muted, gate scope (max dBFS)".into(),
-        worst_mute,
         "≤ −90 dBFS".into(),
-        worst_mute <= -90.0,
+        worst_sil <= -90.0,
     );
+    let min_zero = results
+        .iter()
+        .filter(|r| gate_scope(r))
+        .map(|r| r.silence_zero_pct)
+        .fold(100.0, f64::min);
+    add(
+        "Pauses that are exactly 0.0, gate scope (min %)".into(),
+        min_zero,
+        "≥ 99 %".into(),
+        min_zero >= 99.0,
+    );
+    if let Some(t) = chatter.iter().find(|c| c.scene == TRANSIENTS) {
+        add(
+            "Snaps, claps, key clicks (no speech): gate openings".into(),
+            t.openings as f64,
+            "= 0".into(),
+            t.openings == 0,
+        );
+        add(
+            "Snaps, claps, key clicks (no speech): non-zero output samples".into(),
+            t.nonzero_samples as f64,
+            "= 0".into(),
+            t.nonzero_samples == 0,
+        );
+    }
     let worst_chat = chatter
         .iter()
-        .filter(|c| c.scene != "cafe")
+        .filter(|c| c.scene != "cafe" && c.scene != TRANSIENTS)
         .map(|c| c.per_10s)
         .fold(0.0, f64::max);
     add(
@@ -528,11 +551,12 @@ pub fn run(
     }
     let lm = measured as f64 / 48.0;
     let lr = reported as f64 / 48.0;
+    // DeepFilterNet3 LL + worker block (10 ms) + the gate's look-ahead (200 ms) + limiter.
     add(
         "In-engine latency (measured, ms)".into(),
         lm,
-        "≤ 35 ms".into(),
-        lm <= 35.0,
+        "≤ 245 ms".into(),
+        lm <= 245.0,
     );
     add(
         "Latency readout error (ms)".into(),
@@ -648,10 +672,10 @@ pub fn markdown(r: &EvalReport) -> String {
         r.block_timing.max_ms,
         r.realtime_factor
     );
-    s += "| Scene | SNR | SI-SDR in | SI-SDR out | Δ SI-SDR | Onsets | Worst onset | Silence | Muted | Loudness | Chatter/10 s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
+    s += "| Scene | SNR | SI-SDR in | SI-SDR out | Δ SI-SDR | Onsets | Worst onset | Silence | Exact zero | Loudness | Chatter/10 s |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n";
     for m in &r.mixes {
         s += &format!(
-            "| {} | {} dB | {:+.2} | {:+.2} | **{:+.2}** | {}/{} | {:+.1} dB | {:.1} dBFS | {} | {:.1} LUFS | {:.2} |\n",
+            "| {} | {} dB | {:+.2} | {:+.2} | **{:+.2}** | {}/{} | {:+.1} dB | {:.1} dBFS | {:.1} % | {:.1} LUFS | {:.2} |\n",
             m.scene,
             m.snr_db,
             m.si_sdr_noisy,
@@ -661,9 +685,16 @@ pub fn markdown(r: &EvalReport) -> String {
             m.onsets_total,
             m.worst_onset_deficit_db,
             m.silence_rms_db,
-            if m.muted_regions > 0 { format!("{:.1} dBFS", m.muted_rms_db) } else { "–".into() },
+            m.silence_zero_pct,
             m.loudness_lufs,
             m.chatter_per_10s
+        );
+    }
+    s += "\n| Noise only | Openings | Per 10 s | Non-zero samples |\n|---|---:|---:|---:|\n";
+    for c in &r.chatter {
+        s += &format!(
+            "| {} | {} | {:.2} | {} |\n",
+            c.scene, c.openings, c.per_10s, c.nonzero_samples
         );
     }
     s += "\n| Check | Value | Threshold | Result |\n|---|---:|---|---|\n";

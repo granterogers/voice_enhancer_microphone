@@ -395,7 +395,8 @@ fn main() -> anyhow::Result<()> {
 /// Engine + virtual backend smoke test, shared semantics with the app's `--self-test`.
 fn self_test(seconds: f64) -> anyhow::Result<bool> {
     use resona_engine::{AudioBackend, MlMode, SimConfig, VirtualBackend};
-    let (mut engine, ctl) = resona_engine::create(EngineParams::default(), MlMode::Lockstep, true)?;
+    let (mut engine, ctl) =
+        resona_engine::create(EngineParams::self_test(), MlMode::Lockstep, true)?;
     let mut vb = VirtualBackend::new(SimConfig {
         duration_s: seconds,
         capture_ppm: 100.0,
@@ -405,7 +406,8 @@ fn self_test(seconds: f64) -> anyhow::Result<bool> {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let stats = vb.run(&mut engine, &stop)?;
     let st = ctl.status();
-    let ok = stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 35.0 + 1e-3;
+    let ok =
+        stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 245.0 + 1e-3;
     println!(
         "self-test: {} — {:.0} s simulated, underruns {}, output rms {:.4}, latency {:.1} ms, ML: {}",
         if ok { "PASS" } else { "FAIL" },

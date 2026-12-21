@@ -1,7 +1,8 @@
 {
   "params": {
-    "atten_limit_db": 35.0,
+    "atten_limit_db": 100.0,
     "bypass_all": false,
+    "chain_version": 2,
     "comp": {
       "attack_ms": 10.0,
       "enabled": true,
@@ -37,18 +38,18 @@
       "warmth_hz": 180.0
     },
     "exciter_db": -100.0,
+    "expander_enabled": true,
     "gate": {
-      "attack_ms": 2.0,
-      "comfort_noise": false,
+      "attack_ms": 8.0,
+      "confirm_ms": 70.0,
       "enabled": true,
-      "hold_ms": 400.0,
-      "lookahead_ms": 10.0,
-      "mute_after_ms": 2500.0,
-      "open_margin_db": 10.0,
-      "range_db": -30.0,
-      "release_ms": 200.0,
+      "hold_ms": 250.0,
+      "lookahead_ms": 200.0,
+      "open_margin_db": 12.0,
+      "reject_transients": true,
+      "release_ms": 60.0,
       "talker_rel_db": 26.0,
-      "vad_open": 0.5,
+      "vad_open": 0.6000000238418579,
       "vad_stay": 0.3499999940395355
     },
     "hp_enabled": true,
@@ -69,8 +70,9 @@
       "id": "quiet-room",
       "name": "Quiet room",
       "params": {
-        "atten_limit_db": 35.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -106,18 +108,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
-          "open_margin_db": 10.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
+          "open_margin_db": 12.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 26.0,
-          "vad_open": 0.5,
+          "vad_open": 0.6000000238418579,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -138,8 +140,9 @@
       "id": "cafe",
       "name": "Café",
       "params": {
-        "atten_limit_db": 50.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -175,18 +178,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
           "open_margin_db": 12.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 16.0,
-          "vad_open": 0.6000000238418579,
+          "vad_open": 0.6499999761581421,
           "vad_stay": 0.44999998807907104
         },
         "hp_enabled": true,
@@ -207,8 +210,9 @@
       "id": "co-working",
       "name": "Co-working",
       "params": {
-        "atten_limit_db": 40.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -244,18 +248,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
           "hold_ms": 350.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
+          "lookahead_ms": 200.0,
           "open_margin_db": 12.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 18.0,
-          "vad_open": 0.550000011920929,
+          "vad_open": 0.6499999761581421,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -276,8 +280,9 @@
       "id": "speaker",
       "name": "Speaker mode",
       "params": {
-        "atten_limit_db": 35.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -313,18 +318,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
-          "open_margin_db": 10.0,
-          "range_db": -15.0,
-          "release_ms": 200.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
+          "open_margin_db": 12.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 26.0,
-          "vad_open": 0.5,
+          "vad_open": 0.6000000238418579,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -345,8 +350,9 @@
       "id": "bluetooth",
       "name": "Bluetooth",
       "params": {
-        "atten_limit_db": 35.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -382,18 +388,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
-          "open_margin_db": 10.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
+          "open_margin_db": 12.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 26.0,
-          "vad_open": 0.5,
+          "vad_open": 0.6000000238418579,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -410,12 +416,13 @@
     },
     {
       "builtin": true,
-      "description": "DeepFilterNet3 full model (+20 ms) and broadcast compression.",
+      "description": "Broadcast compression: denser, more even voice.",
       "id": "studio",
       "name": "Studio",
       "params": {
-        "atten_limit_db": 35.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -429,7 +436,7 @@
         "dehiss_db": 15.0,
         "dehiss_enabled": true,
         "denoise_enabled": true,
-        "denoiser": "dfn3",
+        "denoiser": "dfn3_ll",
         "eq": {
           "air_db": 2.0,
           "air_enabled": false,
@@ -451,18 +458,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
-          "open_margin_db": 10.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
+          "open_margin_db": 12.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 26.0,
-          "vad_open": 0.5,
+          "vad_open": 0.6000000238418579,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -483,8 +490,9 @@
       "id": "battery",
       "name": "Battery saver",
       "params": {
-        "atten_limit_db": 35.0,
+        "atten_limit_db": 100.0,
         "bypass_all": false,
+        "chain_version": 2,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -520,18 +528,18 @@
           "warmth_hz": 180.0
         },
         "exciter_db": -100.0,
+        "expander_enabled": true,
         "gate": {
-          "attack_ms": 2.0,
-          "comfort_noise": false,
+          "attack_ms": 8.0,
+          "confirm_ms": 70.0,
           "enabled": true,
-          "hold_ms": 400.0,
-          "lookahead_ms": 10.0,
-          "mute_after_ms": 2500.0,
-          "open_margin_db": 10.0,
-          "range_db": -30.0,
-          "release_ms": 200.0,
+          "hold_ms": 250.0,
+          "lookahead_ms": 200.0,
+          "open_margin_db": 12.0,
+          "reject_transients": true,
+          "release_ms": 60.0,
           "talker_rel_db": 26.0,
-          "vad_open": 0.5,
+          "vad_open": 0.6000000238418579,
           "vad_stay": 0.3499999940395355
         },
         "hp_enabled": true,
@@ -547,5 +555,5 @@
       }
     }
   ],
-  "version": "1.2.1"
+  "version": "1.3.0"
 }

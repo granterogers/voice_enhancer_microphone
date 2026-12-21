@@ -88,7 +88,7 @@ export function speechEnvelope(t: number): number {
   return syl * fade;
 }
 
-/** Gate state machine with the engine's default timings (hold 400 ms, mute after 2.5 s). */
+/** Gate state machine with the engine's default timings (hold 250 ms + 60 ms fade, then silent). */
 export class MockGate {
   state: GateState = "muted";
   private since = 0;
@@ -97,9 +97,7 @@ export class MockGate {
       this.state = "open";
       this.since = t;
     } else if (this.state === "open" || this.state === "hold") {
-      this.state = t - this.since < 0.4 ? "hold" : "ducked";
-    } else if (this.state === "ducked" && t - this.since > 2.5) {
-      this.state = "muted";
+      this.state = t - this.since < 0.31 ? "hold" : "muted";
     }
     return this.state;
   }
@@ -237,15 +235,8 @@ export function createMockBridge(): Bridge {
         : bypass
           ? "bypassed"
           : gate.step(t, env > 0.05);
-    const gateGain =
-      g === "open" || g === "hold" || g === "bypassed"
-        ? 1
-        : g === "ducked"
-          ? 0.0316
-          : g === "muted"
-            ? 0
-            : 0;
-    const outLin = bypass ? inLin : env * 0.25 * gateGain + (g === "ducked" ? 1e-4 : 0);
+    const gateGain = g === "open" || g === "hold" || g === "bypassed" ? 1 : 0;
+    const outLin = bypass ? inLin : env * 0.25 * gateGain;
     const db = (v: number) => (v > 1e-6 ? 20 * Math.log10(v) : -120);
     return {
       in_peak_db: micSilent ? -120 : db(inLin * 1.9),

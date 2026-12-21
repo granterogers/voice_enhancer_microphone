@@ -34,7 +34,8 @@ pub fn run(seconds: f64) -> Report {
 }
 
 fn engine_check(seconds: f64) -> anyhow::Result<(bool, String)> {
-    let (mut engine, ctl) = resona_engine::create(EngineParams::default(), MlMode::Lockstep, true)?;
+    let (mut engine, ctl) =
+        resona_engine::create(EngineParams::self_test(), MlMode::Lockstep, true)?;
     let mut vb = VirtualBackend::new(SimConfig {
         duration_s: seconds,
         capture_ppm: 100.0,
@@ -44,7 +45,8 @@ fn engine_check(seconds: f64) -> anyhow::Result<(bool, String)> {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let stats = vb.run(&mut engine, &stop)?;
     let st = ctl.status();
-    let ok = stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 35.0 + 1e-3;
+    let ok =
+        stats.adapter.underruns == 0 && vb.rendered_rms > 1e-4 && st.latency_ms <= 245.0 + 1e-3;
     Ok((
         ok,
         format!(
@@ -95,7 +97,8 @@ mod tests {
             eprintln!("skipped: DFN3-LL model not fetched");
             return;
         }
-        let r = super::run(3.0);
+        // 1 s, as the updater runs the downloaded build's self-test (update.rs).
+        let r = super::run(1.0);
         assert!(r.pass, "{}", r.lines.join("\n"));
     }
 }

@@ -87,6 +87,8 @@ pub struct EngineParams {
     pub denoise_enabled: bool,
     pub atten_limit_db: f32,
     pub gate: GateParams,
+    /// Downward expander under the gate (pushes residue between words down).
+    pub expander_enabled: bool,
     /// Dynamic de-hiss after the denoiser (see `resona_dsp::dehiss`).
     pub dehiss_enabled: bool,
     /// Most the highs are turned down when they hold only mic hiss (dB).
@@ -105,7 +107,16 @@ pub struct EngineParams {
     pub limiter_ceiling_db: f32,
     /// Global A/B bypass: pass the (time-aligned) raw input.
     pub bypass_all: bool,
+    /// Which chain design these parameters were made for; older ones are upgraded once
+    /// ([`EngineParams::migrated`]). Missing in files written before 1.3, which then read as 0
+    /// (field default, not the struct's).
+    #[serde(default)]
+    pub chain_version: u32,
 }
+
+/// 2 = 1.3's voice-only gate (VAD decides, look-ahead, exact silence) and DeepFilterNet3 without
+/// an attenuation limit.
+pub const CHAIN_VERSION: u32 = 2;
 
 impl Default for EngineParams {
     fn default() -> Self {
@@ -113,10 +124,14 @@ impl Default for EngineParams {
             input_trim_db: 0.0,
             hp_enabled: true,
             hp_hz: 80.0,
+            // Standard DeepFilterNet3 (two frames of look-ahead): the gate's look-ahead dwarfs its
+            // extra 20 ms, and it leaves less residue than the low-latency variant.
             denoiser: DenoiserKind::Dfn3Ll,
             denoise_enabled: true,
-            atten_limit_db: 35.0,
+            // 100 = no limit: the denoiser removes all the noise it can (docs/DECISIONS.md).
+            atten_limit_db: 100.0,
             gate: GateParams::default(),
+            expander_enabled: true,
             dehiss_enabled: true,
             dehiss_db: 15.0,
             eq: EqParams::default(),
@@ -133,6 +148,7 @@ impl Default for EngineParams {
             limiter_enabled: true,
             limiter_ceiling_db: -1.0,
             bypass_all: false,
+            chain_version: CHAIN_VERSION,
         }
     }
 }
@@ -151,17 +167,10 @@ impl EngineParams {
         self.input_trim_db = c(self.input_trim_db, -24.0, 24.0, 0.0);
         self.hp_hz = c(self.hp_hz, 20.0, 300.0, d.hp_hz);
         self.atten_limit_db = c(self.atten_limit_db, 10.0, 100.0, d.atten_limit_db);
-        let g = &mut self.gate;
-        let gd = GateParams::default();
-        g.open_margin_db = c(g.open_margin_db, 6.0, 20.0, gd.open_margin_db);
-        g.vad_open = c(g.vad_open, 0.05, 0.99, gd.vad_open);
-        g.vad_stay = c(g.vad_stay, 0.01, 0.99, gd.vad_stay);
-        g.lookahead_ms = c(g.lookahead_ms, 0.0, 20.0, gd.lookahead_ms);
-        g.attack_ms = c(g.attack_ms, 0.5, 20.0, gd.attack_ms);
-        g.hold_ms = c(g.hold_ms, 100.0, 1500.0, gd.hold_ms);
-        g.release_ms = c(g.release_ms, 50.0, 1000.0, gd.release_ms);
-        g.range_db = c(g.range_db, -60.0, 0.0, gd.range_db);
-        g.mute_after_ms = c(g.mute_after_ms, 500.0, 30_000.0, gd.mute_after_ms);
+        if self.chain_version < CHAIN_VERSION {
+            self = self.migrated();
+        }
+        self.gate = self.gate.clamped();
         let e = &mut self.eq;
         let ed = EqParams::default();
         for (v, dv) in [
@@ -202,11 +211,45 @@ impl EngineParams {
         self
     }
 
+    /// The default chain with the voice gate bypassed, for `--self-test`: the check proves audio
+    /// flows through the real models and stream path, which must not depend on whether a
+    /// synthetic test signal sounds enough like a voice to open the gate (the gate needs 70 ms of
+    /// confident speech and adds 200 ms of look-ahead; the updater runs a 1 s self-test).
+    pub fn self_test() -> Self {
+        let mut p = Self::default();
+        p.gate.enabled = false;
+        p
+    }
+
+    /// Upgrade parameters saved for an older chain: the new gate and denoiser settings replace
+    /// the old ones (whose meaning changed), while the user's own choices carry over — input trim,
+    /// high-pass, voice warmth, loudness, a battery-saver or no-AI denoiser, the limiter ceiling.
+    pub fn migrated(self) -> Self {
+        let mut n = Self::default();
+        let old = self.simple();
+        n.apply_simple(SimpleControls {
+            noise_removal: n.simple().noise_removal,
+            sensitivity: n.simple().sensitivity,
+            richness: old.richness,
+            loudness: old.loudness,
+        });
+        n.gate = GateParams::default();
+        n.input_trim_db = self.input_trim_db;
+        n.hp_enabled = self.hp_enabled;
+        n.hp_hz = self.hp_hz;
+        if matches!(self.denoiser, DenoiserKind::Rnnoise | DenoiserKind::Off) {
+            n.denoiser = self.denoiser;
+        }
+        n.denoise_enabled = self.denoise_enabled;
+        n.limiter_ceiling_db = self.limiter_ceiling_db;
+        n
+    }
+
     /// Read the four friendly controls back out of the parameters.
     pub fn simple(&self) -> SimpleControls {
         SimpleControls {
-            noise_removal: ((self.atten_limit_db - 10.0) / 50.0).clamp(0.0, 1.0),
-            sensitivity: ((20.0 - self.gate.open_margin_db) / 14.0).clamp(0.0, 1.0),
+            noise_removal: ((self.atten_limit_db - 10.0) / 90.0).clamp(0.0, 1.0),
+            sensitivity: ((0.8 - self.gate.vad_open) / 0.4).clamp(0.0, 1.0),
             richness: ((self.eq.warmth_db - 1.0) / 5.0).clamp(0.0, 1.0),
             loudness: ((self.leveler_target_db + 24.0) / 12.0).clamp(0.0, 1.0),
         }
@@ -215,10 +258,11 @@ impl EngineParams {
     /// Apply the four friendly controls (each 0..1).
     pub fn apply_simple(&mut self, s: SimpleControls) {
         let s = s.clamped();
-        self.atten_limit_db = 10.0 + 50.0 * s.noise_removal;
-        self.gate.open_margin_db = 20.0 - 14.0 * s.sensitivity;
-        self.gate.vad_open = 0.75 - 0.4 * s.sensitivity;
-        self.gate.vad_stay = (self.gate.vad_open - 0.15).max(0.1);
+        // All the way up = no attenuation limit (100 dB).
+        self.atten_limit_db = 10.0 + 90.0 * s.noise_removal;
+        // Sensitivity: how sure the voice detector must be (0.8 … 0.4); 0.5 → 0.6, the default.
+        self.gate.vad_open = 0.8 - 0.4 * s.sensitivity;
+        self.gate.vad_stay = (self.gate.vad_open - 0.25).max(0.1);
         // Richness is body and warmth (low shelf, gentle harmonics) with only a little presence:
         // turning it up must never turn up hiss.
         self.eq.warmth_db = 1.0 + 5.0 * s.richness;
@@ -311,9 +355,7 @@ pub fn builtin_presets() -> Vec<Preset> {
             "Café",
             "Strong noise removal for chatter, cups and espresso machines.",
             |p| {
-                p.atten_limit_db = 50.0;
-                p.gate.open_margin_db = 12.0;
-                p.gate.vad_open = 0.6;
+                p.gate.vad_open = 0.65;
                 p.gate.vad_stay = 0.45;
                 // Background voices are the noise here: ignore anything well below the user.
                 p.gate.talker_rel_db = 16.0;
@@ -328,9 +370,7 @@ pub fn builtin_presets() -> Vec<Preset> {
             "Co-working",
             "Removes nearby voices and keyboards; tighter auto-mute.",
             |p| {
-                p.atten_limit_db = 40.0;
-                p.gate.open_margin_db = 12.0;
-                p.gate.vad_open = 0.55;
+                p.gate.vad_open = 0.65;
                 p.gate.hold_ms = 350.0;
                 p.gate.talker_rel_db = 18.0;
             },
@@ -343,7 +383,6 @@ pub fn builtin_presets() -> Vec<Preset> {
                 p.sat_enabled = false;
                 p.comp.ratio = 2.0;
                 p.comp.threshold_db = -20.0;
-                p.gate.range_db = -15.0;
                 p.hp_hz = 100.0;
             },
         ),
@@ -362,9 +401,8 @@ pub fn builtin_presets() -> Vec<Preset> {
         preset(
             "studio",
             "Studio",
-            "DeepFilterNet3 full model (+20 ms) and broadcast compression.",
+            "Broadcast compression: denser, more even voice.",
             |p| {
-                p.denoiser = DenoiserKind::Dfn3;
                 p.comp.ratio = 4.0;
                 p.comp.threshold_db = -26.0;
             },
@@ -424,9 +462,31 @@ mod tests {
     }
     #[test]
     fn partial_json_uses_defaults() {
-        let p =
-            Preset::from_json(r#"{"id":"x","name":"X","params":{"atten_limit_db":20}}"#).unwrap();
+        let p = Preset::from_json(
+            r#"{"id":"x","name":"X","params":{"atten_limit_db":20,"chain_version":2}}"#,
+        )
+        .unwrap();
         assert_eq!(p.params.atten_limit_db, 20.0);
         assert_eq!(p.params.comp, CompParams::default());
+    }
+    #[test]
+    fn old_settings_get_the_new_chain_but_keep_the_users_choices() {
+        // As 1.2 saved it: no chain_version, a 35 dB limit, the old gate, warmer and louder than
+        // default, battery saver.
+        let old = r#"{"atten_limit_db":35,"denoiser":"rnnoise","input_trim_db":4,
+            "gate":{"lookahead_ms":10,"range_db":-30,"mute_after_ms":2500,"open_margin_db":10},
+            "eq":{"warmth_db":5.5},"leveler_target_db":-15}"#;
+        let p: EngineParams = serde_json::from_str(old).unwrap();
+        assert_eq!(p.chain_version, 0);
+        let p = p.sanitized();
+        assert_eq!(p.chain_version, CHAIN_VERSION);
+        assert_eq!(p.atten_limit_db, 100.0);
+        assert_eq!(p.gate, GateParams::default());
+        assert_eq!(p.denoiser, DenoiserKind::Rnnoise);
+        assert_eq!(p.input_trim_db, 4.0);
+        assert!((p.eq.warmth_db - 5.5).abs() < 1e-4);
+        assert!((p.leveler_target_db + 15.0).abs() < 1e-4);
+        // Sanitising again changes nothing.
+        assert_eq!(p.sanitized(), p);
     }
 }

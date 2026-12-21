@@ -13,6 +13,9 @@ pub enum DfnVariant {
     Standard,
 }
 
+/// DeepFilterNet's post-filter strength (`deepFilter --pf`).
+pub const POST_FILTER_BETA: f32 = 0.02;
+
 pub struct DfnDenoiser {
     m: DfTract,
     inp: Array2<f32>,
@@ -34,7 +37,11 @@ impl DfnDenoiser {
         };
         let bytes = models::load(name)?;
         let params = DfParams::from_bytes(&bytes).context("parse DeepFilterNet archive")?;
-        let rp = RuntimeParams::default_with_ch(1).with_atten_lim(35.0);
+        // Post-filter (beta 0.02, the reference implementation's value) cleans up the residual
+        // noise the mask leaves in each band; the attenuation limit is set by the caller.
+        let rp = RuntimeParams::default_with_ch(1)
+            .with_atten_lim(100.0)
+            .with_post_filter(POST_FILTER_BETA);
         let m = DfTract::new(params, &rp).context("build DeepFilterNet graph")?;
         anyhow::ensure!(
             m.sr == 48_000 && m.hop_size == HOP,

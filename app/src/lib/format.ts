@@ -81,8 +81,8 @@ export function gateHint(state: GateState, idle = false, hotkey = "Ctrl+Alt+M"):
 
 export function simpleFromParams(p: EngineParams): SimpleControls {
   return {
-    noise_removal: clamp((p.atten_limit_db - 10) / 50, 0, 1),
-    sensitivity: clamp((20 - p.gate.open_margin_db) / 14, 0, 1),
+    noise_removal: clamp((p.atten_limit_db - 10) / 90, 0, 1),
+    sensitivity: clamp((0.8 - p.gate.vad_open) / 0.4, 0, 1),
     richness: clamp((p.eq.warmth_db - 1) / 5, 0, 1),
     loudness: clamp((p.leveler_target_db + 24) / 12, 0, 1),
   };
@@ -95,10 +95,11 @@ export function applySimple(p: EngineParams, s: SimpleControls): EngineParams {
   const se = c(s.sensitivity);
   const ri = c(s.richness);
   const lo = c(s.loudness);
-  n.atten_limit_db = 10 + 50 * nr;
-  n.gate.open_margin_db = 20 - 14 * se;
-  n.gate.vad_open = 0.75 - 0.4 * se;
-  n.gate.vad_stay = Math.max(n.gate.vad_open - 0.15, 0.1);
+  // All the way up = no attenuation limit (100 dB).
+  n.atten_limit_db = 10 + 90 * nr;
+  // Sensitivity: how sure the voice detector must be before the mic opens (0.8 … 0.4).
+  n.gate.vad_open = 0.8 - 0.4 * se;
+  n.gate.vad_stay = Math.max(n.gate.vad_open - 0.25, 0.1);
   // Richness is body and warmth with only a little presence: turning it up never adds hiss.
   n.eq.warmth_db = 1 + 5 * ri;
   n.eq.presence_db = 1 + 2 * ri;
