@@ -60,10 +60,16 @@ bullets above.
   can trust a word, and on a soft or breathy start its probability rises up to ~80 ms after the
   word begins. The main signal is delayed 200 ms, so the opening is back-dated to where the
   probability (minus Silero's window) and the level started rising, then 30 ms more. First
-  syllables are kept although the decision is late. 160 ms (the review's suggestion) still lost
-  the first 30 ms of one sentence in four of the eight office/street mixes; 200 ms keeps 96/96,
-  and confirming after 50 ms instead of 70 ms kept only 94/96. Cost: in-engine latency goes from
-  ~32 ms to ~222 ms. That is fine on Teams/Zoom/Meet (one-way latency there is 150–300 ms already) and was
+  syllables are kept although the decision is late. Measured over the eight office/street mixes
+  (96 sentence starts): 160 ms, the review's suggestion, kept 91; 200 ms keeps 96. Cost:
+  in-engine latency goes from ~32 ms to ~222 ms.
+- **Evidence survives short dips.** The first word's level can drop for a few blocks (the closure
+  of a "t" or "k") while Silero stays at 1.0. That dip used to reset the 70 ms of evidence, and
+  the decision then came too late to back-date. A level dip of up to 50 ms now pauses the
+  evidence. A drop in Silero's probability still resets it. Likewise, the transient veto delays
+  the opening without discarding evidence, because a plosive looks like a click for its first
+  few milliseconds. Voicing needs 2 of the last 8 blocks, not 4, because breathy starts reached 4
+  too late. Snaps have no pitch, so they still fail. That is fine on Teams/Zoom/Meet (one-way latency there is 150–300 ms already) and was
   the owner's explicit trade ("there might be a little bit of a lag, that's okay").
 - **Closed is exactly 0.0.** The gate multiplies last, after the limiter. Nothing after it can
   lift residue, and a closed gate writes bit-exact zeros (no duck, no comfort noise). Fades are

@@ -144,6 +144,8 @@ const P_ONSET: f32 = 0.3;
 /// Audio kept before the estimated onset.
 /// Level above the floor (dB) that marks where a word started, for back-dating the opening.
 const ONSET_MARGIN_DB: f32 = 6.0;
+/// Longest level dip (ms) that pauses rather than resets the evidence for opening.
+const LEVEL_GAP_MS: f32 = 50.0;
 const PREROLL_MS: f32 = 30.0;
 /// Once open, stay open at least this long.
 const MIN_OPEN_MS: f32 = 200.0;
@@ -218,6 +220,7 @@ pub struct Gate {
     evidence_ms: f32,
     p_run_start: Option<u64>,
     level_run_start: Option<u64>,
+    level_gap_ms: f32,
     decision: Decision,
     hold_until: u64,
     open_since: u64,
@@ -284,6 +287,7 @@ impl Gate {
             evidence_ms: 0.0,
             p_run_start: None,
             level_run_start: None,
+            level_gap_ms: 0.0,
             decision: Decision::Closed,
             hold_until: 0,
             open_since: 0,
@@ -645,8 +649,18 @@ impl Gate {
         // discarding the voice evidence gathered meanwhile made the decision too late to
         // back-date (eval: a sentence starting with a "t" lost its first 30 ms). A snap still
         // fails: Silero doesn't stay ≥ `vad_open` for 70 ms on one, and it isn't voiced.
-        if p >= self.p.vad_open && level_ok {
-            self.evidence_ms += buf.len() as f32 * 1e3 / self.fs;
+        // A short level dip while Silero stays sure (the closure of a "t" or "k" inside the first
+        // word) pauses the evidence instead of resetting it; resetting there made the decision
+        // too late to back-date (eval: a sentence lost its first 30 ms).
+        let dt = buf.len() as f32 * 1e3 / self.fs;
+        if p < self.p.vad_open {
+            self.evidence_ms = 0.0;
+            self.level_gap_ms = 0.0;
+        } else if level_ok {
+            self.evidence_ms += dt;
+            self.level_gap_ms = 0.0;
+        } else if self.level_gap_ms < LEVEL_GAP_MS {
+            self.level_gap_ms += dt;
         } else {
             self.evidence_ms = 0.0;
         }

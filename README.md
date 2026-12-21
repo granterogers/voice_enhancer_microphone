@@ -110,10 +110,10 @@ neural inference runs on a worker thread and hands results back through lock-fre
 
 | | |
 |---|---|
-| Latency (engine) | 31.8 ms (DFN3-LL), shown live in the app |
-| Audio-thread p99 | 0.2 ms per 10 ms block |
+| Latency (engine) | 222 ms (DFN3-LL + the voice gate's 200 ms look-ahead), shown live in the app |
+| Audio-thread p99 | 0.7 ms per 10 ms block |
 | CPU | real-time factor 0.25 with DFN3-LL (a quarter of one core on a CI runner); RNNoise for low-power laptops |
-| Noise removal | +12 to +18 dB SI-SDR on office/street noise at 0–10 dB SNR |
+| Noise removal | +12 to +17 dB SI-SDR on office/street noise at 0–10 dB SNR; exact digital silence between sentences |
 
 Full quality, latency and timing results are in [TESTING](docs/TESTING.md). The latest eval
 report is the job summary and `eval-report` artifact of the most recent

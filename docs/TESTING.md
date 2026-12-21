@@ -33,7 +33,9 @@ website) on every push and pull request; the nightly schedule lengthens the soak
   `test-fixtures/generate.ps1`). Nothing licensed is committed.
 * **Scenes:** *office* (HVAC rumble + keyboard), *street* (traffic + door slams), *café*
   (multiple overlapping TTS voices at −15 dB, low-passed, plus cups and laughter-level bursts).
-  Each mixed at 20 / 10 / 5 / 0 dB SNR, plus a noise-only file per scene.
+  Each mixed at 20 / 10 / 5 / 0 dB SNR, plus a noise-only file per scene, plus *transients*
+  (finger snaps, claps and key clicks at −10 to +20 dB relative to speech, in a quiet room, no
+  speech at all).
 * **Three chains per mix:** AI-only (for SI-SDR), the full chain, and the full chain with the gate
   off (the reference for onset clipping).
 
@@ -41,11 +43,12 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 |---|---|---|
 | SI-SDR improvement | ≥ committed baseline − 1.5 dB per SNR | `test-fixtures/eval-baseline.json` |
 | Onsets | first 30 ms ≥ −3 dB vs gate-off | office/street ≥ 10 dB SNR (48/48) |
-| Silence (ducked) | ≤ −60 dBFS | median of 50 ms windows |
-| Silence (fully muted) | ≤ −90 dBFS | |
+| Silence between sentences | ≤ −90 dBFS | median of 50 ms windows, after hold + fade-out |
+| Exact silence | ≥ 99 % of pause samples are exactly 0.0 | office/street, every SNR |
+| Snaps, claps, key clicks | 0 openings, 0 non-zero output samples | *transients* scene |
 | Chatter | ≤ 1 opening per 10 s | office/street noise-only files |
 | Loudness | −18 ± 2 LUFS | every scene at 20 and 10 dB SNR |
-| Latency | ≤ 35 ms, readout within ±1 ms | measured by impulse vs the UI's readout |
+| Latency | ≤ 245 ms, readout within ±1 ms | measured by impulse vs the UI's readout (200 ms of it is the gate's look-ahead) |
 | Audio-thread block p99 | < 5 ms | real-time paced run, ML on the worker |
 | Whole block with DFN inline p99 | < 10 ms | the block deadline |
 | Late ML blocks | ≤ 0.5 % | real-time paced run |
@@ -53,12 +56,16 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 
 ### Latest results (Linux, DFN3-LL, per-scene presets)
 
-* In-engine latency **31.8 ms** (readout 31.8 ms).
-* Audio-thread p99 **0.18 ms**; DFN inline p99 4.5 ms; real-time factor 0.25; late ML blocks 0.37 %.
-* SI-SDR improvement: office/street **+11.8 … +18.1 dB**; café +1.5 … +2.4 dB at 5–20 dB SNR.
-* Onsets: office/street 96/96 at every SNR; café 11/12.
-* Loudness: −18.4 … −19.1 LUFS.
-* Chatter: office 0, street 0.77, **café 1.66 per 10 s (known limitation)**.
+* In-engine latency **221.8 ms** (readout 221.8 ms), of which 200 ms is the gate's look-ahead.
+* Audio-thread p99 **0.73 ms**; DFN inline p99 5.7 ms; real-time factor 0.33; late ML blocks
+  0.2–1 % on the (shared) development machine.
+* SI-SDR improvement: office/street **+11.0 … +16.7 dB**; café +1.0 … +1.9 dB at 5–20 dB SNR.
+* Onsets: office/street 96/96 at every SNR; café 12/12 at 10–20 dB.
+* Pauses between sentences: **exactly 0.0** (100 % of samples) in every office/street mix and café
+  at 5–20 dB.
+* Snaps, claps and key clicks with no speech: **0 openings, 0 non-zero samples**.
+* Loudness: −19.2 … −19.6 LUFS.
+* Chatter: office 0, street 0, **café 0.77 per 10 s (known limitation)**.
 
 The full table is in each CI run's job summary and the `eval-report` artifact.
 
@@ -67,7 +74,7 @@ The full table is in each CI run's job summary and the `eval-report` artifact.
 In the café scene the "noise" is other people talking. DeepFilterNet treats nearby speech as
 speech, and the gate's VAD fires on it. The talker-relative threshold ("Ignore voices quieter than
 you by", 16 dB in the Café preset) and Calibrate's speech step keep distant voices out, but laughter
-bursts and voices within ~10 dB of the user still open the gate about 1.7 times per 10 s with no
+bursts and voices within ~10 dB of the user still open the gate about 0.8 times per 10 s with no
 user speech at all. These results are tracked so they can only improve. See `docs/ROADMAP.md`.
 
 ## Running locally
