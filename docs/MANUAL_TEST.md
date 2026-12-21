@@ -61,6 +61,8 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 4.2 | Close the panel, reopen | Recording gone (privacy); Listen as and delay remembered |
 | 4.2a | Main screen → Hear yourself → **Listen to my voice**, then "3 s later" | Say a sentence; you hear it 3 s later in headphones; switching back to "Live" is immediate (≈ 0.25 s behind you) |
 | 4.2c | Move to a noisier room, main screen → **Recalibrate** | Calibration runs (stay quiet, then talk); the gate stops opening for the new room's noise |
+| 4.2c | Listening, flip **Raw mic** / **With Resona** while talking | Raw is your bare mic (background noise included) at the same moment in time — no jump; a call hears Resona throughout |
+| 4.2d | Listening, switch Speakers to another device in the Microphone and speakers card, then back to the headphones | The monitor follows within about a second each time and "Playing on" names the device; it never stops |
 | 4.2b | Main screen, Background noise removal and Voice warmth sliders | Each change is audible in the monitor within a second; Warm/Rich sounds fuller without adding hiss |
 | 4.3 | Live monitor with headphones, delay **Live**, Listen as **Resona output** | You hear yourself almost at once (readout ≈ 40–70 ms); nothing extra in the call |
 | 4.4 | Delay **2 s**; say a sentence, stop, listen | The sentence plays back ~2 s later, intact; readout ≈ 2.05 s |
@@ -91,13 +93,13 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 5.0e | Uninstall VB-CABLE and restart; run `Resona-Setup.exe` (not silent) | During "Installing", one Windows permission prompt, then VB-Audio's window; after *Install Driver* and closing it, setup finishes and Teams/Zoom list **Resona Microphone** — no banner in Resona |
 | 5.0f | Same, with the one-line installer (`irm … \| iex`) | It prints "Setting up VB-CABLE…", the same prompt and window, then "VB-CABLE is installed" |
 | 5.0c | Settings → turn off *Call apps show "Resona Microphone"*; then uninstall Resona | Names go back to CABLE Output / CABLE Input and CABLE In 16ch is back; after uninstalling with the setting on they're back too |
-| 5.11 | Left-click Resona's tray icon | Card opens above the clock in under ½ s; lists Resona (cleaned voice) first, then your mics; speakers below; the Windows defaults are ticked |
-| 5.11b | With the card open, talk; then press Ctrl+Alt+M | "Your mic" and "What others hear" move as you talk and the state reads **Live**; after the hotkey it reads **Muted** and "What others hear" drops |
+| 5.11 | Left-click Resona's tray icon; scroll to **Microphone and speakers** | The main window opens (no separate small card); the card lists Resona (cleaned voice) first, then your mics; speakers below; the Windows defaults are ticked |
+| 5.11b | Tray icon right-click → **Microphone and speakers…** | The main window opens scrolled to the card |
 | 5.12 | Pick another mic in the card; check Settings → System → Sound | It is the Windows default input; Resona now listens to it (its level bar moves when you talk) |
 | 5.13 | Pick **Resona (cleaned voice)**; join a Teams test call with the mic on "Default" | The call hears the cleaned voice; Resona keeps the mic it had; the mic volume slider still moves that mic's level in Windows |
 | 5.14 | Pick headphones under Speakers; play a video; move Speaker volume, press its mute | Sound moves to the headphones; the slider and mute match the Windows volume flyout |
-| 5.15 | Click outside the card, press Esc, click the tray icon again while it's open | Each closes it; clicking the icon while open closes it rather than reopening |
-| 5.16 | Plug a USB headset in while the card is open | It appears within ~2 s |
+| 5.15 | Left-click the tray icon while Resona's window is in front | The window hides; another click brings it back |
+| 5.16 | Plug a USB headset in while the window is open | It appears within ~2 s |
 
 ## 6. Accessibility
 

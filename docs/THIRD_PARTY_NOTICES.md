@@ -22,13 +22,13 @@ VB-Audio's unmodified driver pack from vb-audio.com (checked against a pinned SH
 VB-Audio's own installer, where you accept VB-Audio's licence and click *Install Driver*. Origin: www.vb-cable.com. VB-CABLE is a
 donationware, all participations are welcome.
 
-## Tray device picker
+## Device switching
 
-The tray picker's way of switching the Windows default devices (the undocumented
-`IPolicyConfig` COM interface, set for all three roles) and its pop-up behaviour (bottom-right of
-the work area, hide when it loses focus, ignore the tray click that closed it) are adapted from
+The way Resona switches the Windows default devices (the undocumented `IPolicyConfig` COM
+interface, set for all three roles) is adapted from
 [fluent-sound-switcher](https://github.com/Leocadio94/fluent-sound-switcher), used under the MIT
-licence (`crates/resona-wasapi/src/win/policy.rs`, `app/src-tauri/src/picker.rs`):
+licence (`crates/resona-wasapi/src/win/policy.rs`). Versions 1.1–1.3 also adapted its tray pop-up
+behaviour; 1.3.1 replaced the pop-up with a card in the main window.
 
 ```
 MIT License
