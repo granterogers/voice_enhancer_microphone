@@ -1,6 +1,7 @@
 //! Resona desktop app: a thin Tauri layer over `resona-host`. The web view only talks to the
 //! commands below; audio never leaves the host process and nothing here runs on the audio thread.
 
+use resona_engine::voicecheck::VoiceReport;
 use resona_engine::{CalibrationPhase, EngineParams, LatencyReport, Preset, SimpleControls};
 use resona_host::diagnostics::Diagnostics;
 use resona_host::settings::write_atomic;
@@ -300,6 +301,53 @@ fn playback(state: State<'_, AppState>, which: String) -> R<()> {
 #[tauri::command]
 fn stop_playback(state: State<'_, AppState>) {
     state.host.stop_playback();
+}
+
+// ---- voice check: read a script, measure the mic and what Resona does to the voice ----
+
+#[tauri::command]
+fn voice_check_start(state: State<'_, AppState>) {
+    state
+        .host
+        .record_start_for(resona_host::host::VOICE_CHECK_SECONDS);
+}
+
+#[tauri::command]
+fn voice_check_finish(state: State<'_, AppState>) {
+    state.host.record_finish();
+}
+
+#[tauri::command]
+fn voice_check_report(state: State<'_, AppState>) -> R<VoiceReport> {
+    let simple = state.inner.lock().unwrap().params.simple();
+    state.host.voice_report(simple).map_err(e2s)
+}
+
+/// Where saved voice checks go: Documents\Resona.
+fn voice_check_root(app: &AppHandle) -> R<std::path::PathBuf> {
+    Ok(app.path().document_dir().map_err(e2s)?.join("Resona"))
+}
+
+/// Save the take (raw mic, with Resona, report) in a new folder; only when the user asks.
+#[tauri::command]
+fn voice_check_save(app: AppHandle, state: State<'_, AppState>) -> R<String> {
+    let dir = state
+        .host
+        .save_take(&voice_check_root(&app)?)
+        .map_err(e2s)?;
+    log::info!("voice check saved");
+    Ok(dir.display().to_string())
+}
+
+/// Open a saved voice check's folder in Explorer (only folders under Documents\Resona).
+#[tauri::command]
+fn open_voice_check_folder(app: AppHandle, path: String) -> R<()> {
+    let root = voice_check_root(&app)?;
+    let p = std::path::PathBuf::from(&path);
+    if !p.starts_with(&root) || path.contains("..") {
+        return Err("not a voice check folder".into());
+    }
+    app.opener().open_path(path, None::<&str>).map_err(e2s)
 }
 
 #[tauri::command]
@@ -981,6 +1029,11 @@ pub fn run() {
             playback,
             stop_playback,
             set_monitor,
+            voice_check_start,
+            voice_check_finish,
+            voice_check_report,
+            voice_check_save,
+            open_voice_check_folder,
             set_monitor_raw,
             discard_recording,
             export_diagnostics,

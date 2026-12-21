@@ -10,7 +10,7 @@
 
 import type { Bridge, Unlisten } from "./bridge";
 import defaults from "./defaults.json";
-import { applySimple } from "./format";
+import { applySimple, simpleFromParams } from "./format";
 import type {
   CableProgress,
   CableView,
@@ -25,6 +25,7 @@ import type {
   UiMeters,
   UpdateCheck,
   UpdateInfo,
+  VoiceReport,
 } from "./types";
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -120,6 +121,7 @@ export function createMockBridge(): Bridge {
   let bypass = frozen === "bypassed";
   let monitor = false;
   let monitorRaw = false;
+  let takes = 0;
   let recording: HostStatus["recording"] = "idle";
   let calib: HostStatus["calibration"] = "idle";
   let calibProgress = 0;
@@ -393,6 +395,30 @@ export function createMockBridge(): Bridge {
       recording = recording === "idle" ? "idle" : "ready";
       pushStatus();
     },
+    async voiceCheckStart() {
+      recording = "recording";
+      pushStatus();
+      const me = ++takes;
+      await wait(30_000);
+      if (me === takes && recording === "recording") {
+        recording = "ready";
+        pushStatus();
+      }
+    },
+    async voiceCheckFinish() {
+      if (recording === "recording") recording = "ready";
+      pushStatus();
+    },
+    async voiceCheckReport() {
+      await wait(300);
+      return mockVoiceReport(simpleFromParams(params));
+    },
+    async voiceCheckSave() {
+      return LONG
+        ? "C:\\Users\\someone-with-a-very-long-name\\OneDrive - Some Company Ltd\\Documents\\Resona\\Voice check 12"
+        : "C:\\Users\\you\\Documents\\Resona\\Voice check 1";
+    },
+    async openVoiceCheckFolder() {},
     async discardRecording() {
       recording = "idle";
       pushStatus();
@@ -478,5 +504,88 @@ export function createMockBridge(): Bridge {
     onUpdate(): Unlisten {
       return () => {};
     },
+  };
+}
+
+/**
+ * A plausible voice check for the browser demo: at the default noise removal the voice is a
+ * little watery and the check suggests turning it down; once it's down, Resona keeps the voice
+ * intact.
+ * `?vcmic=bt`: a Bluetooth headset in call mode.
+ */
+function mockVoiceReport(s: { noise_removal: number; richness: number }): VoiceReport {
+  const bt = new URLSearchParams(typeof location !== "undefined" ? location.search : "").get(
+    "vcmic",
+  );
+  const watery = s.noise_removal > 0.5;
+  const bandwidth = bt ? 3_700 : 17_400;
+  const findings: VoiceReport["findings"] = [
+    bt
+      ? {
+          level: "bad",
+          area: "mic",
+          title: "Your mic sounds like a phone line",
+          detail:
+            "It only carries sound up to 3.7 kHz. That's a Bluetooth headset in call mode or a very basic mic, and it's the main reason a voice sounds thin and muffled: what the mic never picked up can't be put back. A wired or USB mic (or the headset's cable) will sound far richer.",
+        }
+      : {
+          level: "good",
+          area: "mic",
+          title: "Full range",
+          detail: "Your mic carries your voice up to 17 kHz.",
+        },
+    {
+      level: "warn",
+      area: "mic",
+      title: "Some background noise",
+      detail: "The room is 22 dB quieter than your voice. Resona handles this.",
+    },
+  ];
+  if (watery)
+    findings.push({
+      level: "warn",
+      area: "resona",
+      title: "Noise removal is changing your voice",
+      detail:
+        "Your voice moves by 3.9 dB from moment to moment where it should only get cleaner: the watery, underwater sound. Less noise removal keeps more of your real voice; the gate still makes the pauses silent.",
+    });
+  findings.push({
+    level: "good",
+    area: "resona",
+    title: "Silent between words",
+    detail: "Your call hears nothing at all while you're not talking.",
+  });
+  if (!watery)
+    findings.push({
+      level: "good",
+      area: "resona",
+      title: "Your voice comes through intact",
+      detail:
+        "Resona cleans the noise without changing how you sound, apart from the warmth you chose.",
+    });
+  return {
+    seconds: 24.6,
+    speech_seconds: 14.2,
+    speech_dbfs: -27.4,
+    noise_dbfs: -49.6,
+    snr_db: 22.2,
+    clipped_pct: 0,
+    bandwidth_hz: bandwidth,
+    tone: { body: -4.1, mud: 0.8, presence: -6.5, air: -15.2 },
+    tone_change: { body: 2.6, mud: -0.4, presence: watery ? -2.2 : 0.6, air: watery ? -3.1 : -0.8 },
+    voice_damage_db: watery ? 3.9 : 1.7,
+    words_cut_pct: 0.8,
+    residue_dbfs: -120,
+    dropouts: 0,
+    mic_score: bt ? 45 : 90,
+    resona_score: watery ? 85 : 100,
+    findings,
+    suggest: watery
+      ? {
+          noise_removal: Math.max(0.3, s.noise_removal - 0.15),
+          richness: s.richness,
+          why: ["less noise removal: it was changing your voice"],
+        }
+      : null,
   };
 }

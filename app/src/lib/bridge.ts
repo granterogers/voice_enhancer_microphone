@@ -10,6 +10,7 @@ import type {
   HostStatus,
   LatencyReport,
   Preset,
+  VoiceReport,
   Settings,
   SimpleControls,
   Snapshot,
@@ -42,6 +43,14 @@ export interface Bridge {
   /** Forget the 10 s recording (privacy: kept in memory only while the panel is open). */
   discardRecording(): Promise<void>;
   setMonitor(on: boolean): Promise<void>;
+  /** Voice check: record the raw mic and Resona together (up to 30 s; status.recording). */
+  voiceCheckStart(): Promise<void>;
+  /** End the voice check's take early. */
+  voiceCheckFinish(): Promise<void>;
+  voiceCheckReport(): Promise<VoiceReport>;
+  /** Save the take as WAVs (raw, with Resona) and the report; returns the folder. */
+  voiceCheckSave(): Promise<string>;
+  openVoiceCheckFolder(path: string): Promise<void>;
   /** Play the raw mic (time-aligned) in the live monitor instead of Resona; the call is unaffected. */
   setMonitorRaw(raw: boolean): Promise<void>;
   exportDiagnostics(): Promise<string>;

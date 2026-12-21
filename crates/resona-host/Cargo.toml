@@ -22,6 +22,7 @@ log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rtrb.workspace = true
+hound.workspace = true
 # libopus (BSD-3-Clause, statically linked): the "hear it as a caller would" simulation.
 opus = "0.4"
 

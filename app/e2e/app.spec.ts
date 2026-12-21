@@ -418,3 +418,59 @@ test("installing VB-CABLE names it “Resona Microphone” for the call apps", a
     timeout: 12000,
   });
 });
+
+test("voice check: quiet, read, results, apply the fix and check again", async ({ page }) => {
+  await ready(page, "?state=open");
+  await page.getByRole("button", { name: "Voice check" }).click();
+  const dlg = page.getByRole("dialog", { name: "Voice check" });
+  await axe(page, "voice check intro");
+  await dlg.getByRole("button", { name: "Start" }).click();
+  await expect(dlg.getByText(/Stay quiet/)).toBeVisible();
+  await expect(dlg.getByRole("list", { name: "Sentences to read" })).toContainText(
+    "She sells sea shells",
+  );
+  // Done is offered once there's enough to judge.
+  const done = dlg.getByRole("button", { name: "I'm done" });
+  await expect(done).toBeDisabled();
+  await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 5000 });
+  await page.screenshot({ path: `${SHOTS}/voice-check-reading.png` });
+  await expect(done).toBeEnabled({ timeout: 12_000 });
+  await done.click();
+
+  await expect(dlg.getByText("Your microphone").first()).toBeVisible();
+  await expect(dlg.getByText("Noise removal is changing your voice")).toBeVisible();
+  await expect(dlg.getByText("Background noise removal: Strong → Moderate")).toBeVisible();
+  await axe(page, "voice check results");
+  await page.screenshot({ path: `${SHOTS}/voice-check-results.png`, fullPage: true });
+
+  // Raw and processed side by side.
+  await dlg.getByRole("radio", { name: "Raw mic" }).click();
+  await expect(dlg.getByRole("button", { name: "Play raw mic" })).toBeVisible();
+
+  // Save: the folder is shown and can be opened.
+  await dlg.getByRole("button", { name: "Save the recordings" }).click();
+  await expect(dlg.getByText(/Voice check 1/)).toBeVisible();
+  await expect(dlg.getByRole("button", { name: /Open folder/ })).toBeVisible();
+
+  // Apply the suggestion: the slider moves and the next check is clean.
+  await dlg.getByRole("button", { name: "Apply and check again" }).click();
+  await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 5000 });
+  await expect(done).toBeEnabled({ timeout: 12_000 });
+  await done.click();
+  await expect(dlg.getByText("Your voice comes through intact")).toBeVisible();
+  await expect(dlg.getByText(/up from 85/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("slider", { name: "Background noise removal" })).toHaveValue(
+    /^0\.39/,
+  );
+});
+
+test("voice check calls out a Bluetooth headset in call mode", async ({ page }) => {
+  await ready(page, "?state=open&vcmic=bt");
+  await page.getByRole("button", { name: "Voice check" }).click();
+  const dlg = page.getByRole("dialog", { name: "Voice check" });
+  await dlg.getByRole("button", { name: "Start" }).click();
+  await expect(dlg.getByRole("button", { name: "I'm done" })).toBeEnabled({ timeout: 14_000 });
+  await dlg.getByRole("button", { name: "I'm done" }).click();
+  await expect(dlg.getByText("Your mic sounds like a phone line")).toBeVisible();
+});

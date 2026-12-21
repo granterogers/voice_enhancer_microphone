@@ -36,6 +36,8 @@ struct Job {
     seq: u64,
     data: [f32; HOP],
     vad: f32,
+    /// Denoiser attenuation limit for this block (dB, 100 = none).
+    atten: f32,
 }
 
 impl Job {
@@ -43,6 +45,7 @@ impl Job {
         seq: 0,
         data: [0.0; HOP],
         vad: -1.0,
+        atten: 100.0,
     };
 }
 
@@ -102,6 +105,8 @@ pub struct MlStage {
     dec_buf: [f32; HOP / 3],
     fade: BypassFade,
     last_out: f32,
+    /// Attenuation limit sent with each block (dB).
+    atten: f32,
     last_vad: f32,
     stats: Arc<MlStats>,
     decision: String,
@@ -125,11 +130,16 @@ fn worker_loop(
     let mut dec = Decimate3::new();
     let mut d16 = [0.0f32; HOP / 3];
     let mut vbuf = [0.0f32; 512];
+    let mut atten = f32::NAN;
     while !stop.load(Ordering::Acquire) {
         let mut worked = false;
         while let Ok(mut job) = jobs.pop() {
             let t = Instant::now();
             if let Some(d) = den.as_mut() {
+                if job.atten != atten {
+                    d.set_attenuation_limit_db(job.atten);
+                    atten = job.atten;
+                }
                 d.process(&mut job.data);
             }
             if let Some(v) = vad.as_mut() {
@@ -313,7 +323,10 @@ impl MlStage {
             }
             MlMode::Auto => unreachable!(),
         };
-        Ok(Self::assemble(den, vad, kind, latency, stats, decision))
+        let mut s = Self::assemble(den, vad, kind, latency, stats, decision);
+        // The denoiser was built with this limit.
+        s.atten = atten_db;
+        Ok(s)
     }
 
     fn assemble(
@@ -336,6 +349,7 @@ impl MlStage {
             dec_buf: [0.0; HOP / 3],
             fade: BypassFade::new(true, SAMPLE_RATE),
             last_out: 0.0,
+            atten: 100.0,
             last_vad: 0.0,
             stats,
             decision,
@@ -365,9 +379,13 @@ impl MlStage {
     pub fn set_enabled(&mut self, on: bool) {
         self.fade.set_enabled(on);
     }
-    /// Attenuation limit. For inline/sync denoisers it is applied directly; worker-owned models
-    /// keep the value they were built with (the controller rebuilds the stage on change).
+    /// Attenuation limit (dB, 100 = none). Cheap to change every block: inline and in-thread
+    /// denoisers take it at once, a worker with the next block it is sent.
     pub fn set_attenuation_limit_db(&mut self, db: f32) {
+        if db == self.atten {
+            return;
+        }
+        self.atten = db;
         match &mut self.den {
             Den::Inline(d) => d.set_attenuation_limit_db(db),
             Den::Sync { den, .. } => den.set_attenuation_limit_db(db),
@@ -385,6 +403,7 @@ impl MlStage {
         self.seq += 1;
         let seq = self.seq;
         let mut produced_vad = None;
+        let atten = self.atten;
         match &mut self.den {
             Den::Inline(d) => d.process(buf),
             Den::Sync { den, pending, has } => {
@@ -392,6 +411,7 @@ impl MlStage {
                     seq,
                     data: [0.0; HOP],
                     vad: -1.0,
+                    atten,
                 };
                 job.data.copy_from_slice(buf);
                 den.process(&mut job.data);
@@ -408,6 +428,7 @@ impl MlStage {
                     seq,
                     data: [0.0; HOP],
                     vad: -1.0,
+                    atten,
                 };
                 job.data.copy_from_slice(buf);
                 let _ = w.jobs.push(job);

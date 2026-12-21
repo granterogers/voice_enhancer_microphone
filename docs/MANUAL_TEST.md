@@ -63,6 +63,9 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 4.2c | Move to a noisier room, main screen → **Recalibrate** | Calibration runs (stay quiet, then talk); the gate stops opening for the new room's noise |
 | 4.2c | Listening, flip **Raw mic** / **With Resona** while talking | Raw is your bare mic (background noise included) at the same moment in time — no jump; a call hears Resona throughout |
 | 4.2d | Listening, switch Speakers to another device in the Microphone and speakers card, then back to the headphones | The monitor follows within about a second each time and "Playing on" names the device; it never stops |
+| 4.2e | Main screen → **Voice check** → Start; stay quiet, then read the sentences; **I'm done** | Results within a second: two scores and plain findings; Play raw mic / with Resona play the take; on a Bluetooth headset in call mode it says "sounds like a phone line" |
+| 4.2f | In the results: **Save the recordings**, then **Open folder** | Explorer opens `Documents\Resona\Voice check N` with "1 - raw mic.wav", "2 - with Resona.wav" and report.json; both play and line up |
+| 4.2g | If there's a suggestion: **Apply and check again** | The slider moves; after the second take the scores show "up from …" |
 | 4.2b | Main screen, Background noise removal and Voice warmth sliders | Each change is audible in the monitor within a second; Warm/Rich sounds fuller without adding hiss |
 | 4.3 | Live monitor with headphones, delay **Live**, Listen as **Resona output** | You hear yourself almost at once (readout ≈ 40–70 ms); nothing extra in the call |
 | 4.4 | Delay **2 s**; say a sentence, stop, listen | The sentence plays back ~2 s later, intact; readout ≈ 2.05 s |

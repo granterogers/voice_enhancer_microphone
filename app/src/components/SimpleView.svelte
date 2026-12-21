@@ -89,7 +89,7 @@
     label="Background noise removal"
     value={app.simple.noise_removal}
     display={amountWord(app.simple.noise_removal)}
-    hint="Fans, typing and chatter. Turn it down if your voice sounds thin or watery."
+    hint="How much room noise Resona removes while you talk; between words is always silent. Lower keeps more of your natural voice."
     onchange={(v) => app.setSimple({ ...app.simple, noise_removal: v })}
   />
   <Slider
@@ -101,6 +101,19 @@
     hint="Adds depth and body, like a good studio mic. Lower sounds more like your bare mic."
     onchange={(v) => app.setSimple({ ...app.simple, richness: v })}
   />
+  <div class="recal">
+    <p id="vc-hint">
+      How do you really sound? Read a few sentences and see what your mic and Resona do to your
+      voice.
+    </p>
+    <button
+      class="btn primary"
+      aria-describedby="vc-hint"
+      onclick={() => (app.dialog = "voice-check")}
+    >
+      <Icon name="ear" size={18} /> Voice check
+    </button>
+  </div>
   <div class="recal">
     <p id="recal-hint">
       Moved somewhere new, or the noise changed? Resona re-learns the room in about 10 seconds.

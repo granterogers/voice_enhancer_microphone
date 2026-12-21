@@ -5,9 +5,10 @@
 use crate::callsim::{CallSim, ListenAs};
 use crate::meters::{MeterAggregator, UiMeters};
 use crate::tap::Tapped;
+use resona_engine::voicecheck::{self, VoiceReport};
 use resona_engine::{
     AudioBackend, CalibrationPhase, Controller, DenoiserKind, Engine, EngineParams, LatencyReport,
-    MeterFrame, MlMode,
+    MeterFrame, MlMode, SimpleControls,
 };
 use resona_wasapi::{Endpoint, LiveSession};
 use serde::Serialize;
@@ -21,6 +22,8 @@ const RECORD_SECONDS: usize = 10;
 /// Pure digital zeros for this long means the mic is blocked or muted (a real mic has noise).
 const MIC_SILENT_AFTER: Duration = Duration::from_secs(3);
 const RECORD_SAMPLES: usize = 48_000 * RECORD_SECONDS;
+/// The voice check's take: a quiet start, then the script read out loud.
+pub const VOICE_CHECK_SECONDS: usize = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -193,6 +196,12 @@ const MONITOR_OUTPUT_MS: f32 = 20.0;
 
 struct TapCtl {
     rec: RecordingState,
+    /// Samples to record before the take is ready.
+    rec_len: usize,
+    /// Late noise-removal blocks when the take started (dropouts during it are the difference).
+    rec_late0: u64,
+    /// The last voice check of this take (saved with it).
+    report: Option<VoiceReport>,
     before: Vec<f32>,
     after: Vec<f32>,
     /// What "Hear yourself" plays: the chosen take rendered through `listen`, and the position.
@@ -219,6 +228,9 @@ impl TapCtl {
     fn new() -> Self {
         Self {
             rec: RecordingState::Idle,
+            rec_len: RECORD_SAMPLES,
+            rec_late0: 0,
+            report: None,
             before: Vec::new(),
             after: Vec::new(),
             play: None,
@@ -276,7 +288,8 @@ impl TapCtl {
         if self.raw_lag == 0 {
             aligned = raw;
         }
-        self.block.push(if self.monitor_raw { aligned } else { out });
+        self.block
+            .push(if self.monitor_raw { aligned } else { out });
     }
 
     fn render_take(&self, after: bool) -> Vec<f32> {
@@ -672,9 +685,10 @@ impl AudioHost {
                         }
                     }
                     fast = c.monitor;
-                    if c.rec == RecordingState::Recording && c.after.len() >= RECORD_SAMPLES {
-                        c.before.truncate(RECORD_SAMPLES);
-                        c.after.truncate(RECORD_SAMPLES);
+                    if c.rec == RecordingState::Recording && c.after.len() >= c.rec_len {
+                        let n = c.rec_len;
+                        c.before.truncate(n);
+                        c.after.truncate(n);
                         c.rec = RecordingState::Ready;
                     }
                     if let Some((after, pos)) = c.play {
@@ -706,15 +720,92 @@ impl AudioHost {
         *self.tap_thread.lock().unwrap() = Some(t);
     }
 
+    /// The 10-second before/after test.
     pub fn record_start(&self) {
+        self.record_start_for(RECORD_SECONDS);
+    }
+
+    /// Record the raw mic and Resona's output together for up to `seconds`.
+    pub fn record_start_for(&self, seconds: usize) {
+        let late = self.ctl.status().late_blocks;
         let mut c = self.tap.lock().unwrap();
+        let len = 48_000 * seconds.clamp(1, VOICE_CHECK_SECONDS);
         c.play = None;
-        c.before = Vec::with_capacity(RECORD_SAMPLES + 960);
-        c.after = Vec::with_capacity(RECORD_SAMPLES + 960);
+        c.rec_len = len;
+        c.rec_late0 = late;
+        c.report = None;
+        c.before = Vec::with_capacity(len + 4_800);
+        c.after = Vec::with_capacity(len + 4_800);
         c.rec = RecordingState::Recording;
         self.tap_on.store(true, Ordering::Relaxed);
         drop(c);
         self.refresh_idle(self.ctl.status().calibration);
+    }
+
+    /// End the take now (the voice check's "Done" button).
+    pub fn record_finish(&self) {
+        let mut c = self.tap.lock().unwrap();
+        if c.rec == RecordingState::Recording {
+            c.rec = RecordingState::Ready;
+            self.tap_on.store(c.monitor, Ordering::Relaxed);
+        }
+    }
+
+    /// Measure the take (raw mic against Resona's output) and explain it. `simple` is the
+    /// current main-screen sliders, which the suggestion starts from.
+    pub fn voice_report(&self, simple: SimpleControls) -> anyhow::Result<VoiceReport> {
+        let lag = self.raw_lag();
+        let late = self.ctl.status().late_blocks;
+        let (raw, out, late0) = {
+            let c = self.tap.lock().unwrap();
+            anyhow::ensure!(
+                matches!(c.rec, RecordingState::Ready | RecordingState::Playing),
+                "nothing recorded yet"
+            );
+            (c.before.clone(), c.after.clone(), c.rec_late0)
+        };
+        let rep = voicecheck::analyse(
+            &raw,
+            &out,
+            voicecheck::Context {
+                lag,
+                dropouts: late.saturating_sub(late0),
+                noise_removal: simple.noise_removal,
+                richness: simple.richness,
+            },
+        );
+        self.tap.lock().unwrap().report = Some(rep.clone());
+        Ok(rep)
+    }
+
+    /// Save the take as two lined-up WAV files (raw mic, Resona) plus the report, in a new
+    /// numbered folder under `parent`. Only when the user asks (docs/PRIVACY.md).
+    pub fn save_take(&self, parent: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+        let lag = self.raw_lag();
+        let (raw, out, report) = {
+            let c = self.tap.lock().unwrap();
+            anyhow::ensure!(
+                matches!(c.rec, RecordingState::Ready | RecordingState::Playing),
+                "nothing recorded yet"
+            );
+            (c.before.clone(), c.after.clone(), c.report.clone())
+        };
+        std::fs::create_dir_all(parent)?;
+        let dir = (1..10_000)
+            .map(|i| parent.join(format!("Voice check {i}")))
+            .find(|d| !d.exists())
+            .ok_or_else(|| anyhow::anyhow!("too many voice checks in {}", parent.display()))?;
+        std::fs::create_dir(&dir)?;
+        let n = raw.len().min(out.len().saturating_sub(lag));
+        write_wav(&dir.join("1 - raw mic.wav"), &raw[..n])?;
+        write_wav(
+            &dir.join("2 - with Resona.wav"),
+            &out[lag.min(out.len())..][..n],
+        )?;
+        if let Some(r) = report {
+            std::fs::write(dir.join("report.json"), serde_json::to_string_pretty(&r)?)?;
+        }
+        Ok(dir)
     }
 
     pub fn playback(&self, after: bool) -> anyhow::Result<()> {
@@ -794,6 +885,7 @@ impl AudioHost {
     /// Forget the recording (called when the "Hear yourself" panel closes; docs/PRIVACY.md).
     pub fn discard_recording(&self) {
         let mut c = self.tap.lock().unwrap();
+        c.report = None;
         c.play = None;
         c.play_src = Vec::new();
         c.before = Vec::new();
@@ -814,6 +906,22 @@ impl Drop for AudioHost {
     fn drop(&mut self) {
         self.shutdown();
     }
+}
+
+/// 16-bit 48 kHz mono WAV: plays everywhere (Windows' players, browsers, Drive previews).
+fn write_wav(path: &std::path::Path, x: &[f32]) -> anyhow::Result<()> {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 48_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec)?;
+    for &v in x {
+        w.write_sample((v.clamp(-1.0, 1.0) * 32_767.0).round() as i16)?;
+    }
+    w.finalize()?;
+    Ok(())
 }
 
 #[cfg(test)]

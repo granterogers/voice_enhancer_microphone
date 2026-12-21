@@ -241,6 +241,44 @@ export interface Snapshot {
   update: UpdateInfo | null;
 }
 
+// ---- Voice check (mirrors resona_engine::voicecheck) ----
+
+/** Four regions of the voice spectrum relative to 600 Hz–2 kHz (dB). */
+export interface Tone {
+  body: number;
+  mud: number;
+  presence: number;
+  air: number;
+}
+
+export interface Finding {
+  level: "good" | "warn" | "bad";
+  area: "mic" | "resona";
+  title: string;
+  detail: string;
+}
+
+export interface VoiceReport {
+  seconds: number;
+  speech_seconds: number;
+  speech_dbfs: number;
+  noise_dbfs: number;
+  snr_db: number;
+  clipped_pct: number;
+  bandwidth_hz: number;
+  tone: Tone;
+  tone_change: Tone;
+  voice_damage_db: number;
+  words_cut_pct: number;
+  residue_dbfs: number;
+  dropouts: number;
+  mic_score: number;
+  resona_score: number;
+  findings: Finding[];
+  /** Slider positions that address what the check found (null: nothing to change). */
+  suggest: { noise_removal: number; richness: number; why: string[] } | null;
+}
+
 // ---- Devices card (mirrors resona_host::picker) ----
 
 export type DeviceKind = "resona" | "mic" | "headset" | "speakers" | "headphones";

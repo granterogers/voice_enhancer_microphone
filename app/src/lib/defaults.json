@@ -1,8 +1,8 @@
 {
   "params": {
-    "atten_limit_db": 100.0,
+    "atten_limit_db": 24.0,
     "bypass_all": false,
-    "chain_version": 2,
+    "chain_version": 3,
     "comp": {
       "attack_ms": 10.0,
       "enabled": true,
@@ -70,9 +70,9 @@
       "id": "quiet-room",
       "name": "Quiet room",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -140,9 +140,9 @@
       "id": "cafe",
       "name": "Café",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -210,9 +210,9 @@
       "id": "co-working",
       "name": "Co-working",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -280,9 +280,9 @@
       "id": "speaker",
       "name": "Speaker mode",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -350,9 +350,9 @@
       "id": "bluetooth",
       "name": "Bluetooth",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -420,9 +420,9 @@
       "id": "studio",
       "name": "Studio",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -490,9 +490,9 @@
       "id": "battery",
       "name": "Battery saver",
       "params": {
-        "atten_limit_db": 100.0,
+        "atten_limit_db": 24.0,
         "bypass_all": false,
-        "chain_version": 2,
+        "chain_version": 3,
         "comp": {
           "attack_ms": 10.0,
           "enabled": true,
@@ -555,5 +555,5 @@
       }
     }
   ],
-  "version": "1.3.0"
+  "version": "1.3.1"
 }
