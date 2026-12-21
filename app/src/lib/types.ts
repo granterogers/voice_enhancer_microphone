@@ -156,6 +156,10 @@ export interface HostStatus {
   ssid: string | null;
   recording: RecordingState;
   monitor: boolean;
+  /** The live monitor plays the raw mic (lined up in time); the call still hears Resona. */
+  monitor_raw: boolean;
+  /** The playback device the live monitor is using ("" when off or none is available). */
+  monitor_device: string;
   listen_as: ListenAs;
   monitor_delay_ms: number;
   /** Roughly how long after you speak you hear it in the monitor. */
@@ -237,7 +241,7 @@ export interface Snapshot {
   update: UpdateInfo | null;
 }
 
-// ---- Tray device picker (mirrors resona_host::picker) ----
+// ---- Devices card (mirrors resona_host::picker) ----
 
 export type DeviceKind = "resona" | "mic" | "headset" | "speakers" | "headphones";
 

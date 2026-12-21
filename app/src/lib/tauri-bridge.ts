@@ -46,6 +46,7 @@ export function createTauriBridge(): Bridge {
     stopPlayback: () => invoke("stop_playback"),
     discardRecording: () => invoke("discard_recording"),
     setMonitor: (on) => invoke("set_monitor", { on }),
+    setMonitorRaw: (raw) => invoke("set_monitor_raw", { raw }),
     exportDiagnostics: () => invoke("export_diagnostics"),
     openUrl: (url) => invoke("open_url", { url }),
     restartForUpdate: () => invoke("restart_for_update"),

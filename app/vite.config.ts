@@ -10,8 +10,6 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: false,
-    // Two pages: the main window and the tray's microphone/speaker picker.
-    rollupOptions: { input: { main: "index.html", picker: "picker.html" } },
   },
   test: {
     include: ["src/**/*.test.ts"],

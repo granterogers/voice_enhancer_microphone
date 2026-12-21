@@ -42,6 +42,8 @@ export interface Bridge {
   /** Forget the 10 s recording (privacy: kept in memory only while the panel is open). */
   discardRecording(): Promise<void>;
   setMonitor(on: boolean): Promise<void>;
+  /** Play the raw mic (time-aligned) in the live monitor instead of Resona; the call is unaffected. */
+  setMonitorRaw(raw: boolean): Promise<void>;
   exportDiagnostics(): Promise<string>;
   openUrl(url: string): Promise<void>;
   /** Start the installed update now (only once `UpdateInfo.ready`). */

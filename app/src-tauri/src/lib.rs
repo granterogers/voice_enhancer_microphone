@@ -313,6 +313,11 @@ fn set_monitor(state: State<'_, AppState>, on: bool) {
 }
 
 #[tauri::command]
+fn set_monitor_raw(state: State<'_, AppState>, raw: bool) {
+    state.host.set_monitor_raw(raw);
+}
+
+#[tauri::command]
 fn export_diagnostics(app: AppHandle, state: State<'_, AppState>) -> R<String> {
     let g = state.inner.lock().unwrap();
     let status = state.host.status();
@@ -502,6 +507,17 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+/// Tray left-click: bring the window up, or put it away if it's already in front.
+fn toggle_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        if main_visible(app) && w.is_focused().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            show_main(app);
+        }
+    }
+}
+
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Resona", true, None::<&str>)?;
     let devices = MenuItem::with_id(
@@ -530,7 +546,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "open" => show_main(app),
-            "devices" => picker::show(app),
+            "devices" => {
+                show_main(app);
+                let _ = app.emit_to("main", "show-devices", ());
+            }
             "mute" => toggle_mute(app),
             "quit" => {
                 app.state::<AppState>().host.shutdown();
@@ -545,8 +564,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = ev
             {
-                // Left-click: the microphone and speaker picker (right-click: the menu).
-                picker::toggle(tray.app_handle());
+                // Left-click: open Resona's window, or hide it if it's in front (right-click: the
+                // menu). One window has everything, including the microphone and speakers.
+                toggle_main(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -557,7 +577,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The main window is on screen (not hidden to the tray, not minimised).
-fn main_visible(app: &AppHandle) -> bool {
+pub(crate) fn main_visible(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
 }
@@ -589,10 +609,8 @@ fn spawn_pumps(app: AppHandle, stop: Arc<AtomicBool>) {
                 };
                 if last_status.elapsed() >= status_every {
                     last_status = Instant::now();
-                    // Meters run while either window shows them (main window or tray card).
-                    state
-                        .host
-                        .set_ui_visible(main_visible(&app) || picker::is_open(&app));
+                    // Meters run while the window shows them.
+                    state.host.set_ui_visible(main_visible(&app));
                     let st = state.host.status();
                     calibrating = matches!(
                         st.calibration,
@@ -917,7 +935,7 @@ pub fn run() {
                 cable::at_startup(app.handle(), tidy_cable);
             }
             app.manage(picker::Picker::new(demo));
-            picker::create(app.handle())?;
+            picker::spawn_levels(app.handle().clone());
             build_tray(app.handle())?;
             spawn_pumps(app.handle().clone(), stop2.clone());
             if !start_hidden {
@@ -963,6 +981,7 @@ pub fn run() {
             playback,
             stop_playback,
             set_monitor,
+            set_monitor_raw,
             discard_recording,
             export_diagnostics,
             open_url,
@@ -977,9 +996,6 @@ pub fn run() {
             picker::pick_output,
             picker::set_device_volume,
             picker::set_device_mute,
-            picker::picker_fit,
-            picker::picker_hide,
-            picker::picker_open_main,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Resona")

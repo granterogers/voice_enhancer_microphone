@@ -119,6 +119,7 @@ export function createMockBridge(): Bridge {
   let muted = frozen === "manual_mute";
   let bypass = frozen === "bypassed";
   let monitor = false;
+  let monitorRaw = false;
   let recording: HostStatus["recording"] = "idle";
   let calib: HostStatus["calibration"] = "idle";
   let calibProgress = 0;
@@ -210,6 +211,12 @@ export function createMockBridge(): Bridge {
     ssid: LONG ? "Some-Company-Guest-Network-5GHz-Building-B-Floor-3-East-Wing" : "Home-5G",
     recording,
     monitor,
+    monitor_raw: monitorRaw,
+    monitor_device: monitor
+      ? LONG
+        ? "Headphones (Jabra Evolve2 65 Stereo Hands-Free AG Audio with a very long name)"
+        : "Headphones (Jabra Evolve2 65)"
+      : "",
     listen_as: settings.listen_as,
     monitor_delay_ms: settings.monitor_delay_ms,
     monitor_latency_ms:
@@ -392,6 +399,10 @@ export function createMockBridge(): Bridge {
     },
     async setMonitor(on) {
       monitor = on;
+      pushStatus();
+    },
+    async setMonitorRaw(raw) {
+      monitorRaw = raw;
       pushStatus();
     },
     async exportDiagnostics() {

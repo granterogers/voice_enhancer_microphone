@@ -6,7 +6,7 @@ use std::sync::Arc;
 use windows::core::{implement, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, PROPERTYKEY};
 use windows::Win32::Media::Audio::{
-    eCapture, eCommunications, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
+    eCapture, eCommunications, eRender, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient,
     IMMNotificationClient_Impl, DEVICE_STATE,
 };
 use windows::Win32::System::Threading::SetEvent;
@@ -15,14 +15,18 @@ use windows::Win32::System::Threading::SetEvent;
 struct Client {
     changed: Arc<AtomicBool>,
     preferred: Option<String>,
-    wake: usize, // HANDLE value (HANDLE isn't Send/Sync)
+    /// Also report a change of the default playback device (the monitor follows it).
+    follow_render: bool,
+    wake: usize, // HANDLE value (HANDLE isn't Send/Sync); 0 = none
 }
 
 impl Client {
     fn flag(&self) {
         self.changed.store(true, Ordering::Release);
-        unsafe {
-            let _ = SetEvent(HANDLE(self.wake as *mut core::ffi::c_void));
+        if self.wake != 0 {
+            unsafe {
+                let _ = SetEvent(HANDLE(self.wake as *mut core::ffi::c_void));
+            }
         }
     }
     fn concerns_us(&self, id: &PCWSTR) -> bool {
@@ -63,6 +67,10 @@ impl IMMNotificationClient_Impl for Client_Impl {
         if self.preferred.is_none() && flow == eCapture && role == eCommunications {
             self.flag();
         }
+        if self.follow_render && flow == eRender {
+            let _ = role;
+            self.flag();
+        }
         Ok(())
     }
     fn OnPropertyValueChanged(
@@ -86,13 +94,27 @@ impl DeviceWatcher {
         preferred: Option<String>,
         wake: HANDLE,
     ) -> anyhow::Result<Self> {
-        let enumerator = super::devices::enumerator()?;
-        let client: IMMNotificationClient = Client {
+        Self::new(Client {
             changed,
             preferred,
+            follow_render: false,
             wake: wake.0 as usize,
-        }
-        .into();
+        })
+    }
+
+    /// For the monitor: flags any device change, including a new default playback device.
+    pub fn register_playback(changed: Arc<AtomicBool>) -> anyhow::Result<Self> {
+        Self::new(Client {
+            changed,
+            preferred: None,
+            follow_render: true,
+            wake: 0,
+        })
+    }
+
+    fn new(client: Client) -> anyhow::Result<Self> {
+        let enumerator = super::devices::enumerator()?;
+        let client: IMMNotificationClient = client.into();
         unsafe { enumerator.RegisterEndpointNotificationCallback(&client)? };
         Ok(Self { enumerator, client })
     }
