@@ -1137,6 +1137,67 @@ mod tests {
     }
 
     #[test]
+    fn voice_check_reports_and_saves_two_lined_up_wavs() {
+        let p = EngineParams {
+            denoiser: DenoiserKind::Off,
+            ..Default::default()
+        };
+        let host = AudioHost::start(p, BackendChoice::Demo, None).unwrap();
+        assert!(
+            host.voice_report(p.simple()).is_err(),
+            "nothing recorded yet"
+        );
+        // A finished take: a 220 Hz tone that comes and goes, Resona's copy `lag` later.
+        let lag = host.raw_lag();
+        let raw: Vec<f32> = (0..48_000 * 8)
+            .map(|i| {
+                let t = i as f32 / 48_000.0;
+                let on = if (t % 2.0) < 1.2 { 1.0 } else { 0.0 };
+                0.1 * on * (std::f32::consts::TAU * 220.0 * t).sin() + 1e-4 * ((i % 7) as f32 - 3.0)
+            })
+            .collect();
+        let mut out = vec![0.0f32; lag];
+        out.extend(raw.iter().map(|v| v * 0.9));
+        out.truncate(raw.len());
+        {
+            let mut c = host.tap.lock().unwrap();
+            c.before = raw;
+            c.after = out;
+            c.rec = RecordingState::Ready;
+        }
+        let rep = host.voice_report(p.simple()).unwrap();
+        assert!(rep.speech_seconds > 2.0, "{rep:?}");
+        assert!(rep.words_cut_pct < 1.0, "{rep:?}");
+        let dir = tempfile::tempdir().unwrap();
+        let first = host.save_take(dir.path()).unwrap();
+        let second = host.save_take(dir.path()).unwrap();
+        assert!(first.ends_with("Voice check 1") && second.ends_with("Voice check 2"));
+        let read = |name: &str| {
+            let r = hound::WavReader::open(first.join(name)).unwrap();
+            assert_eq!(r.spec().sample_rate, 48_000);
+            r.into_samples::<i16>()
+                .map(|s| s.unwrap())
+                .collect::<Vec<_>>()
+        };
+        let (a, b) = (read("1 - raw mic.wav"), read("2 - with Resona.wav"));
+        assert_eq!(a.len(), b.len());
+        // Lined up: Resona's file is the raw one at 0.9×, sample for sample.
+        let i = a.iter().position(|&v| v > 2000).unwrap();
+        assert!(
+            (b[i] as f32 / a[i] as f32 - 0.9).abs() < 0.02,
+            "{} {}",
+            a[i],
+            b[i]
+        );
+        assert!(std::fs::read_to_string(first.join("report.json"))
+            .unwrap()
+            .contains("mic_score"));
+        // Closing the panel forgets the take.
+        host.discard_recording();
+        assert!(host.save_take(dir.path()).is_err());
+    }
+
+    #[test]
     fn monitor_and_playback_state_machine() {
         let p = EngineParams {
             denoiser: DenoiserKind::Off,
