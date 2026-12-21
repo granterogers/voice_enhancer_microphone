@@ -211,6 +211,16 @@ impl EngineParams {
         self
     }
 
+    /// The default chain with the voice gate bypassed, for `--self-test`: the check proves audio
+    /// flows through the real models and stream path, which must not depend on whether a
+    /// synthetic test signal sounds enough like a voice to open the gate (the gate needs 70 ms of
+    /// confident speech and adds 200 ms of look-ahead; the updater runs a 1 s self-test).
+    pub fn self_test() -> Self {
+        let mut p = Self::default();
+        p.gate.enabled = false;
+        p
+    }
+
     /// Upgrade parameters saved for an older chain: the new gate and denoiser settings replace
     /// the old ones (whose meaning changed), while the user's own choices carry over — input trim,
     /// high-pass, voice warmth, loudness, a battery-saver or no-AI denoiser, the limiter ceiling.

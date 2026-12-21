@@ -395,7 +395,8 @@ fn main() -> anyhow::Result<()> {
 /// Engine + virtual backend smoke test, shared semantics with the app's `--self-test`.
 fn self_test(seconds: f64) -> anyhow::Result<bool> {
     use resona_engine::{AudioBackend, MlMode, SimConfig, VirtualBackend};
-    let (mut engine, ctl) = resona_engine::create(EngineParams::default(), MlMode::Lockstep, true)?;
+    let (mut engine, ctl) =
+        resona_engine::create(EngineParams::self_test(), MlMode::Lockstep, true)?;
     let mut vb = VirtualBackend::new(SimConfig {
         duration_s: seconds,
         capture_ppm: 100.0,
