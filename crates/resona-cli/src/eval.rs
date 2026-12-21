@@ -214,9 +214,13 @@ pub fn run(
         let mut s = OfflineSession::new(params, true)?;
         s.calibrate_with_speech(calib, &cal_speech);
         let (full, states) = s.process(&mix);
-        // Full chain with the gate off → isolates what the gate itself clips.
+        // Full chain with the gate off → isolates what the gate itself clips. Full-strength
+        // denoising, as the gated chain has at a word's start (the attenuation limit applies
+        // only once the gate has opened, and with the gate off it would apply throughout): a
+        // reference with room sound under every onset scored the gate as clipping it.
         let mut ng = params;
         ng.gate.enabled = false;
+        ng.atten_limit_db = 100.0;
         let mut s = OfflineSession::new(ng, true)?;
         s.calibrate_with_speech(calib, &cal_speech);
         let (nogate, _) = s.process(&mix);
