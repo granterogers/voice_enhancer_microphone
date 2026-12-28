@@ -8,6 +8,8 @@ use std::path::PathBuf;
 
 pub const DFN3_LL: &str = "DeepFilterNet3_ll_onnx.tar.gz";
 pub const DFN3: &str = "DeepFilterNet3_onnx.tar.gz";
+/// 3D-Speaker CAM++ (VoxCeleb, Apache-2.0) speaker-embedding model, ONNX from sherpa-onnx.
+pub const CAMPP: &str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx";
 
 pub static SILERO_FROZEN: &[u8] = include_bytes!("../../../models/silero_vad_v6.2_16k_frozen.onnx");
 
@@ -21,6 +23,10 @@ fn embedded(name: &str) -> Option<&'static [u8]> {
         DFN3 => Some(include_bytes!(concat!(
             env!("RESONA_BUILD_MODELS_DIR"),
             "/DeepFilterNet3_onnx.tar.gz"
+        ))),
+        CAMPP => Some(include_bytes!(concat!(
+            env!("RESONA_BUILD_MODELS_DIR"),
+            "/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
         ))),
         _ => None,
     }

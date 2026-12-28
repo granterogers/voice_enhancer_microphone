@@ -107,6 +107,9 @@ pub struct EngineParams {
     pub limiter_ceiling_db: f32,
     /// Global A/B bypass: pass the (time-aligned) raw input.
     pub bypass_all: bool,
+    /// "Only my voice": once Resona has learned the user's voice on this mic, the gate stays shut
+    /// for other voices (a video, the TV, people nearby).
+    pub voice_id: bool,
     /// Which chain design these parameters were made for; older ones are upgraded once
     /// ([`EngineParams::migrated`]). Missing in files written before 1.3, which then read as 0
     /// (field default, not the struct's).
@@ -152,6 +155,7 @@ impl Default for EngineParams {
             limiter_enabled: true,
             limiter_ceiling_db: -1.0,
             bypass_all: false,
+            voice_id: true,
             chain_version: CHAIN_VERSION,
         }
     }

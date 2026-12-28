@@ -238,6 +238,10 @@ pub struct Gate {
     hist: [(Decision, f32); BLOCK_HIST],
     hist_n: u64,
     manual_mute: bool,
+    /// "Not the user's voice" (voice ID): no opening, and an open gate closes at once.
+    voice_veto: bool,
+    /// Openings refused or cut short because the voice wasn't the user's.
+    pub voice_vetoes: u64,
     manual_gain: f32,
     manual_coef: f32,
     /// Closed → open transitions (for chatter metrics).
@@ -303,6 +307,8 @@ impl Gate {
             hist: [(Decision::Closed, 0.0); BLOCK_HIST],
             hist_n: 0,
             manual_mute: false,
+            voice_veto: false,
+            voice_vetoes: 0,
             manual_gain: 1.0,
             manual_coef: tc_coef(10e-3 / 3.0, fs),
             openings: 0,
@@ -344,6 +350,12 @@ impl Gate {
     }
     pub fn manual_mute(&self) -> bool {
         self.manual_mute
+    }
+    /// Voice ID says the voice now being analysed isn't the user's: the gate won't open, and an
+    /// open gate closes, back-dated to the oldest audio still in the look-ahead (it belongs to
+    /// the same voice), so an opening that hasn't played yet is cancelled.
+    pub fn set_voice_veto(&mut self, veto: bool) {
+        self.voice_veto = veto;
     }
     /// Latest VAD speech probability (0..1), for the block passed to the next
     /// [`analyze`](Self::analyze).
@@ -674,7 +686,10 @@ impl Gate {
 
         match self.decision {
             Decision::Closed => {
-                if self.evidence_ms >= self.p.confirm_ms && voiced_ok && !vetoed {
+                if self.voice_veto && self.evidence_ms >= self.p.confirm_ms && voiced_ok {
+                    self.voice_vetoes += 1;
+                    self.evidence_ms = 0.0;
+                } else if self.evidence_ms >= self.p.confirm_ms && voiced_ok && !vetoed {
                     // Onset: whichever came first, the probability rising (minus Silero's window)
                     // or the level rising; then the pre-roll. Never before what has already left
                     // the delay line. Taking the later of the two clipped words that start soft
@@ -697,6 +712,13 @@ impl Gate {
                     self.hold_until = now + self.ms(self.p.hold_ms);
                     self.openings += 1;
                 }
+            }
+            Decision::Open | Decision::Hold if self.voice_veto => {
+                let earliest = now.saturating_sub(self.delay_len as u64);
+                self.push_event(earliest.max(self.open_since), false);
+                self.decision = Decision::Closed;
+                self.evidence_ms = 0.0;
+                self.voice_vetoes += 1;
             }
             Decision::Open | Decision::Hold => {
                 // Staying open needs the voice detector *and* a level near the talker's: other
@@ -841,6 +863,70 @@ mod tests {
         // Before the pre-roll: exact silence.
         let pre = onset + lat - (0.06 * FS) as usize;
         assert!(y[lat..pre].iter().all(|&v| v == 0.0));
+    }
+
+    /// Run with a voice-ID veto per block from `veto`.
+    fn run_veto(
+        g: &mut Gate,
+        x: &[f32],
+        vad: impl Fn(usize) -> f32,
+        veto: impl Fn(usize) -> bool,
+    ) -> Vec<f32> {
+        let mut out = Vec::with_capacity(x.len());
+        for (b, chunk) in x.chunks(480).enumerate() {
+            let mut buf = chunk.to_vec();
+            g.set_vad(vad(b));
+            g.set_voice_veto(veto(b));
+            g.analyze(&buf);
+            g.delay(&mut buf);
+            g.apply(&mut buf);
+            out.extend_from_slice(&buf);
+        }
+        out
+    }
+
+    #[test]
+    fn another_voice_never_opens_and_a_late_verdict_cuts_the_look_ahead() {
+        let onset = 24_000;
+        let mut x = quiet_room(96_000);
+        for (i, v) in x.iter_mut().enumerate().skip(onset) {
+            *v += voice(i, 0.1);
+        }
+        let ob = onset / 480;
+        let vad = |b: usize| if b >= ob + 3 { 0.9 } else { 0.05 };
+        // Known from the start (a voice heard a moment ago): never opens, all zeros.
+        let mut g = Gate::new(GateParams::default(), FS);
+        g.floor.calibrate(-70.0);
+        let y = run_veto(&mut g, &x, vad, |_| true);
+        assert_eq!(g.openings, 0);
+        assert!(y.iter().all(|&v| v == 0.0));
+        assert!(g.voice_vetoes > 0);
+        // Verdict 50 ms after the gate opened (the opening is back-dated to the onset, so it is
+        // still in the 200 ms look-ahead): cancelled, nothing is heard.
+        let mut g = Gate::new(GateParams::default(), FS);
+        g.floor.calibrate(-70.0);
+        let y = run_veto(&mut g, &x, vad, |b| b >= ob + 10 + 5);
+        assert_eq!(g.openings, 1);
+        assert!(
+            y.iter().all(|&v| v == 0.0),
+            "nothing of the other voice plays"
+        );
+        // Verdict 500 ms in: what played stays, the rest of the look-ahead is cut, then silence.
+        let mut g = Gate::new(GateParams::default(), FS);
+        g.floor.calibrate(-70.0);
+        let cut = ob + 50;
+        let y = run_veto(&mut g, &x, vad, |b| b >= cut);
+        let heard_from = y.iter().position(|&v| v != 0.0).unwrap();
+        let heard_until = y.iter().rposition(|&v| v != 0.0).unwrap();
+        // The close is back-dated to the oldest audio in the look-ahead, which leaves the gate
+        // right away: the output fades out from the verdict's own block (output = analysis +
+        // look-ahead, so the look-ahead's worth of the other voice is never played).
+        let verdict_out = (cut + 1) * 480;
+        assert!(heard_from < verdict_out, "the start played");
+        assert!(
+            heard_until >= verdict_out && heard_until <= verdict_out + (0.08 * FS) as usize,
+            "heard until {heard_until}, verdict block ends {verdict_out}"
+        );
     }
 
     #[test]

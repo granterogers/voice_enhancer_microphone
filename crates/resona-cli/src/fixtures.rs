@@ -34,6 +34,99 @@ pub struct Manifest {
     pub mixes: Vec<Mix>,
     /// Noise-only versions of each scene (same noise as in the mixes), for chatter tests.
     pub noise_only: Vec<Mix>,
+    /// "Only my voice": the user and a second voice (a video, the TV) taking turns.
+    #[serde(default)]
+    pub voiceid: Option<VoiceIdFixture>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VoiceIdFixture {
+    /// The user reading two sentences in the room (what calibration would learn from).
+    pub enrol: String,
+    pub file: String,
+    /// Where the user talks, and where the other voice does.
+    pub me: Vec<Utterance>,
+    pub other: Vec<Utterance>,
+    /// The other voice's level relative to the user's (dB).
+    pub other_rel_db: f32,
+}
+
+/// The other voice's level relative to the user's.
+pub const VOICEID_OTHER_DB: f32 = -6.0;
+
+/// Enrolment audio, the scene, the user's utterances, the other voice's.
+type VoiceIdScene = (Vec<f32>, Vec<f32>, Vec<Utterance>, Vec<Utterance>);
+
+/// The voice-ID scene from `voiceid_me_*` (the user) and `voiceid_tv_*` (another voice) clips:
+/// enrolment = the user's first two clips; the scene alternates the user's other clips with the
+/// other voice, with pauses from 0.6 s (one answering the other) to 5 s (a fresh start, nothing
+/// to go on but the voice itself). Low office noise underneath.
+fn voiceid_scene(me: &[Vec<f32>], tv: &[Vec<f32>]) -> Option<VoiceIdScene> {
+    if me.len() < 6 || tv.is_empty() {
+        return None;
+    }
+    let norm = |c: &[f32], db: f32| -> Vec<f32> {
+        let g = 10f32.powf(db / 20.0) / rms(c).max(1e-9);
+        c.iter().map(|v| v * g).collect()
+    };
+    let mut enrol = vec![0.0f32; (0.5 * FS) as usize];
+    for c in &me[..2] {
+        enrol.extend(norm(c, -24.0));
+        enrol.extend(std::iter::repeat_n(0.0, (0.6 * FS) as usize));
+    }
+    // (who, pause after): the other voice opens after silence, answers and is answered.
+    let plan: [(bool, f32); 14] = [
+        (false, 1.0),
+        (true, 1.2),
+        (false, 4.5),
+        (true, 0.6),
+        (false, 0.8),
+        (true, 5.0),
+        (false, 1.5),
+        (true, 2.0),
+        (false, 0.6),
+        (true, 4.0),
+        (false, 5.0),
+        (true, 1.0),
+        (false, 1.0),
+        (true, 2.0),
+    ];
+    let mut x = vec![0.0f32; (1.5 * FS) as usize];
+    let (mut mu, mut ou) = (Vec::new(), Vec::new());
+    let (mut mi, mut ti) = (2usize, 0usize);
+    for (is_me, pause) in plan {
+        let clip = if is_me {
+            let c = norm(&me[mi % me.len()], -24.0);
+            mi += 1;
+            if mi >= me.len() {
+                mi = 2;
+            }
+            c
+        } else {
+            let c = norm(&tv[ti % tv.len()], -24.0 + VOICEID_OTHER_DB);
+            ti += 1;
+            c
+        };
+        let on = x.len();
+        x.extend_from_slice(&clip);
+        let u = Utterance {
+            onset_s: on as f64 / FS as f64,
+            offset_s: x.len() as f64 / FS as f64,
+        };
+        if is_me {
+            mu.push(u)
+        } else {
+            ou.push(u)
+        }
+        x.extend(std::iter::repeat_n(0.0, (pause * FS) as usize));
+    }
+    // Office noise 30 dB below the user.
+    for (buf, seed) in [(&mut enrol, 900u64), (&mut x, 901)] {
+        let n = scene("office", buf.len(), &[], seed);
+        let g = 10f32.powf(-54.0 / 20.0) / rms(&n).max(1e-9);
+        buf.iter_mut().zip(&n).for_each(|(v, w)| *v += w * g);
+    }
+    Some((enrol, x, mu, ou))
 }
 
 fn active_bounds(x: &[f32]) -> Option<(usize, usize)> {
@@ -409,6 +502,23 @@ pub fn generate(out: &Path, tts: Option<&Path>) -> anyhow::Result<Manifest> {
         scene: TRANSIENTS.to_string(),
         snr_db: 0.0,
     });
+    let voiceid = match voiceid_scene(
+        &load_clips(tts, "voiceid_me_"),
+        &load_clips(tts, "voiceid_tv_"),
+    ) {
+        Some((enrol, x, me, other)) => {
+            wav::write_48k_mono_f32(&out.join("voiceid_enrol.wav"), &enrol)?;
+            wav::write_48k_mono_f32(&out.join("voiceid_scene.wav"), &x)?;
+            Some(VoiceIdFixture {
+                enrol: "voiceid_enrol.wav".into(),
+                file: "voiceid_scene.wav".into(),
+                me,
+                other,
+                other_rel_db: VOICEID_OTHER_DB,
+            })
+        }
+        None => None,
+    };
     let man = Manifest {
         clean: "clean.wav".into(),
         speech_source: source,
@@ -416,6 +526,7 @@ pub fn generate(out: &Path, tts: Option<&Path>) -> anyhow::Result<Manifest> {
         utterances,
         mixes,
         noise_only,
+        voiceid,
     };
     std::fs::write(
         out.join("manifest.json"),

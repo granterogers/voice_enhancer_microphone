@@ -12,6 +12,7 @@ pub mod offline;
 pub mod params;
 pub mod testsig;
 pub mod voicecheck;
+pub mod voiceid;
 
 pub use adapter::{BlockProcessor, StreamAdapter, StreamFormat};
 pub use backend::{AudioBackend, RunStats, SimConfig, SimEvent, VirtualBackend};
