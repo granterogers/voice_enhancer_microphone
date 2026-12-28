@@ -54,6 +54,7 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 | Whole block with DFN inline p99 | < 10 ms | the block deadline |
 | Late ML blocks | ≤ 0.5 % | real-time paced run |
 | Café (regression guards) | ≥ / ≤ baseline | onsets at 20 dB, noise-only chatter, speech-mix chatter |
+| Only my voice (`voiceid` scene) | other voice heard ≤ 50 % of its talking time, ≤ 2.5 s at once; the user's onsets ≥ all but one; no user sentence > 2.5 dB quieter | the user and a "TV" voice (−6 dB) taking turns; enrolled through the engine like the app does |
 
 ### Latest results (Linux, DFN3-LL, per-scene presets)
 
@@ -70,13 +71,25 @@ website) on every push and pull request; the nightly schedule lengthens the soak
 
 The full table is in each CI run's job summary and the `eval-report` artifact.
 
+### Only my voice
+
+`resona-cli eval --only voiceid` runs just this scene. `resona-cli voice-id --enrol a.wav b.wav --
+test.wav …` prints whole-file and per-window similarity to a voiceprint learned from the first
+files, and timing. The live path is covered by `crates/resona-engine/tests/voiceid_rt.rs`: the
+speaker-ID thread runs in real time and the audio thread makes zero allocations.
+
+Latest: the other voice is heard 38 % of its talking time (was 100 %), longest 1.85 s. User onsets
+are 6/7 and the worst user sentence is −1.4 dB. The voice was learned from 6.6 s of speech.
+
 ### Known limitation: background voices
 
 In the café scene the "noise" is other people talking. DeepFilterNet treats nearby speech as
 speech, and the gate's VAD fires on it. The talker-relative threshold ("Ignore voices quieter than
 you by", 16 dB in the Café preset) and Calibrate's speech step keep distant voices out, but laughter
 bursts and voices within ~10 dB of the user still open the gate about 0.8 times per 10 s with no
-user speech at all. These results are tracked so they can only improve. See `docs/ROADMAP.md`.
+user speech at all. *Only my voice* (1.4) handles a single loud other voice, such as a video or the
+TV. The café scene's overlapping crowd is still scored without it, so these numbers stay
+comparable. These results are tracked so they can only improve. See `docs/ROADMAP.md`.
 
 ## Running locally
 

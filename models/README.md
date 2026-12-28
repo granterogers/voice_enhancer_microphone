@@ -21,6 +21,14 @@ Files land in `models/dl/` (git-ignored). `resona-ai` looks there at runtime, or
 `$RESONA_MODELS_DIR`, or next to the executable (`models/`). Release builds embed the archives and the speaker model
 (`--features resona-ai/embed-models`).
 
+## Why the speaker model runs on fixed one-second windows
+
+tract can't plan CAM++ with a symbolic number of frames (a `Slice` in the context-aware layers
+fails to type), so `resona-ai::speaker` fixes the input to `[1, 98, 80]`: one second of 80-band
+Kaldi fbank (25 ms window, 10 ms shift, global mean removed). Shorter clips are tiled to fill it;
+longer ones are cut into one-second windows whose unit-length embeddings are averaged. One window
+takes about 60 ms on one core, on the speaker-ID thread, never on the audio thread.
+
 ## Why the Silero graph is "frozen"
 
 The upstream ONNX export contains tracer-generated `If` nodes whose conditions depend only on

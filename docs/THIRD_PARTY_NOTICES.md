@@ -9,6 +9,7 @@ No GPL/AGPL code is included (enforced in CI by `cargo deny check licenses`).
 |---|---|---|
 | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) (Hendrik Schröter et al.) — `libDF` source vendored in `third_party/deep_filter`, DeepFilterNet3 and DeepFilterNet3-LL ONNX models | AI noise removal | MIT OR Apache-2.0 (code). The model weights ship in the same repository; their licence is not stated separately — see [issue #717](https://github.com/Rikorose/DeepFilterNet/issues/717) and `models/README.md`. |
 | [Silero VAD](https://github.com/snakers4/silero-vad) v6.2 (Silero Team) — graph "frozen" for tract, see `models/README.md` | Voice activity detection | MIT |
+| [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ speaker-verification model [`iic/speech_campplus_sv_en_voxceleb_16k`](https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k) (Alibaba Tongyi Lab), ONNX export from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Next-gen Kaldi) | "Only my voice" (speaker embeddings) | Apache-2.0. Trained on [VoxCeleb](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/) (Nagrani, Chung, Zisserman et al.), CC BY 4.0. |
 | [nnnoiseless](https://github.com/jneem/nnnoiseless) — Rust port of Xiph's [RNNoise](https://github.com/xiph/rnnoise) (Jean-Marc Valin) | "Battery" denoiser | BSD-3-Clause |
 | [tract](https://github.com/sonos/tract) (Sonos) | ONNX inference | MIT OR Apache-2.0 |
 

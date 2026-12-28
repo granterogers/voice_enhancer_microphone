@@ -59,7 +59,14 @@ When the gate is closed the call gets exact digital silence: no ducking, no comf
 * **Gate opens for colleagues or café chatter.** Use the *Café* or *Co-working* preset; lower
   "Ignore voices quieter than you by" towards 14–16 dB; recalibrate *while speaking at your normal
   level*.
-* **Voice sounds processed.** Run the **Voice check** (main screen): it measures how much the noise removal changes your voice and suggests settings. Otherwise turn "Background noise removal" down and "Voice warmth" to Natural. Flip **Raw mic** in Hear yourself to judge the mic itself.
+* **A video, the TV or a colleague gets through.** Turn on **Only my voice** (Your voice card). If
+  it asks, recalibrate or do a voice check on *this* microphone so Resona learns how you sound on
+  it. A new voice can still slip through for about half a second, and anyone talking *over* you
+  comes through with you.
+* **Only my voice cuts you off.** Recalibrate with the mic you use for calls, reading at your normal
+  call level. Each calibration adds to what it knows. If it keeps happening, turn Only my voice
+  off and let us know (Export diagnostics; it never contains audio).
+* **Voice sounds processed.** Run the **Voice check** (main screen): it measures how much the noise removal changes your voice and suggests settings. Otherwise turn "Background noise removal" down and "Voice warmth" to Natural. Flip **Resona effects** off in Hear yourself to judge the mic itself.
 * **Hiss under your voice.** Check De-hiss is on (expert controls); raise its depth to 20–25 dB; turn the input trim down if your mic's gain is maxed out (cheap mics hiss most at full gain).
 * **Echo complaints on laptop speakers.** Use *Speaker mode* (Resona suggests it when your mic isn't
   a headset).
