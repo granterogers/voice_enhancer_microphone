@@ -15,6 +15,7 @@ pub mod selftest;
 pub mod settings;
 pub mod ssid;
 pub mod tap;
+pub mod voiceprints;
 
 pub use callsim::ListenAs;
 pub use host::{AudioHost, BackendChoice, HostStatus, RecordingState};

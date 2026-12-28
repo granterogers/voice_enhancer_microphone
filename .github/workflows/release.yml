@@ -71,7 +71,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: models/dl
-          key: models-dfn3-v0.5.6
+          key: models-dfn3-v0.5.6-campp
       - run: ./models/fetch.sh
       - run: sudo apt-get update && sudo apt-get install -y espeak-ng
       - name: Eval and benchmark
@@ -113,7 +113,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: models/dl
-          key: models-dfn3-v0.5.6
+          key: models-dfn3-v0.5.6-campp
       - name: Fetch models
         shell: pwsh
         run: ./models/fetch.ps1

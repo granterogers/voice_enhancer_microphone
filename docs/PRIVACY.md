@@ -28,6 +28,13 @@ Resona processes your voice **entirely on your computer**.
   never uploads them, and you can delete the folder at any time. Live monitor plays to your
   own speakers/headphones only. The "Listen as" call simulations (Opus, phone line) run on your
   PC; nothing is sent anywhere to produce them.
+* **Your voiceprint stays on this PC.** For *Only my voice*, Resona learns how you sound from what
+  you say while calibrating or during a Voice check, and keeps one voiceprint per microphone in
+  `%APPDATA%\app.resona.desktop\voiceprints.json`: 512 numbers that describe a voice (a
+  speaker embedding), plus how many seconds of speech it came from. It isn't audio and can't be
+  turned back into audio. It is never sent anywhere and is not in the diagnostics export.
+  Settings → Privacy → **Forget my voice** deletes the file; the speech it was learned from is
+  never stored.
 * **Diagnostics export never contains audio.** "Export diagnostics" writes a text/JSON file with
   app version, OS version, device names and formats, latency, CPU load, underrun counts and the
   current settings, so you can attach it to a bug report yourself. Review it before sharing.

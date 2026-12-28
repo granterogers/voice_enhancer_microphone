@@ -104,19 +104,17 @@ test.describe("simple view", () => {
       "aria-checked",
       "true",
     );
-    // Raw mic vs Resona: only the monitor changes; the call keeps Resona (no bypass).
-    const what = page.getByRole("radiogroup", { name: "What to hear" });
-    await expect(what.getByRole("radio", { name: "With Resona" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    await what.getByRole("radio", { name: "Raw mic" }).click();
-    await expect(what.getByRole("radio", { name: "Raw mic" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    // One big switch flips the effects off and on while listening: only the monitor changes;
+    // the call keeps Resona (no bypass).
+    const fx = page.getByRole("switch", { name: /Resona effects/ });
+    await expect(fx).toHaveAttribute("aria-checked", "true");
+    await fx.click();
+    await expect(fx).toHaveAttribute("aria-checked", "false");
     await expect(page.getByText("your call still gets Resona")).toBeVisible();
-    await expect(page.getByRole("switch", { name: "Turn Resona off to compare" })).toHaveAttribute(
+    await axe(page, "main screen, effects off");
+    await fx.click();
+    await expect(fx).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("switch", { name: "Bypass Resona on my call" })).toHaveAttribute(
       "aria-checked",
       "false",
     );
@@ -125,9 +123,48 @@ test.describe("simple view", () => {
     await page.screenshot({ path: `${SHOTS}/simple-listening.png`, fullPage: true });
   });
 
-  test("turning Resona off compares with the raw mic", async ({ page }) => {
+  test("only my voice: on once learned, offers to learn it otherwise, and can be forgotten", async ({
+    page,
+  }) => {
+    await ready(page, "?voice=other");
+    const only = page.getByRole("switch", { name: "Only my voice" });
+    await expect(only).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("Keeping another voice out of your call right now.")).toBeVisible();
+    await only.click();
+    await expect(only).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText(/every voice the mic hears reaches your call/)).toBeVisible();
+    await only.click();
+    await expect(only).toHaveAttribute("aria-checked", "true");
+    // Forget it in Settings: the switch then offers to learn it again (calibration).
+    await page.getByRole("button", { name: "Settings" }).click();
+    const set = page.getByRole("dialog", { name: "Settings" });
+    await set.getByRole("button", { name: "Forget my voice" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "forgot your voice" })).toBeVisible();
+    await expect(set.getByRole("button", { name: "Forget my voice" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(only).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByText(/so Resona learns how you sound/)).toBeVisible();
+    await only.click();
+    const cal = page.getByRole("dialog", { name: "Calibrate for this room" });
+    await expect(cal).toBeVisible();
+    // Calibrating teaches it.
+    await expect(cal).toBeHidden({ timeout: 15000 });
+    await expect(only).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("a voice learned on another mic asks to learn it on this one", async ({ page }) => {
+    await ready(page, "?voice=elsewhere");
+    await expect(page.getByRole("switch", { name: "Only my voice" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await expect(page.getByText(/knows your voice on another mic/)).toBeVisible();
+    await axe(page, "only my voice, other mic");
+  });
+
+  test("bypassing Resona sends the raw mic to the call", async ({ page }) => {
     await ready(page);
-    const ab = page.getByRole("switch", { name: "Turn Resona off to compare" });
+    const ab = page.getByRole("switch", { name: "Bypass Resona on my call" });
     await ab.click();
     await expect(ab).toHaveAttribute("aria-checked", "true");
     await expect(page.locator(".state .label")).toHaveText("Bypassed");
@@ -155,7 +192,7 @@ test.describe("simple view", () => {
 });
 
 test.describe("expert", () => {
-  test.use({ viewport: { width: 920, height: 760 } });
+  test.use({ viewport: { width: 920, height: 720 } });
 
   test("settings turns on the expert panel; presets offer save-as", async ({ page }) => {
     await ready(page, "?state=open");
@@ -223,7 +260,8 @@ test.describe("dialogs", () => {
     await expect(dlg.getByRole("button", { name: "Start" })).toHaveCount(0);
     await axe(page, "calibrate");
     await expect(dlg.getByText("Now read this out loud")).toBeVisible({ timeout: 6000 });
-    await expect(dlg.getByText("Keep going…")).toBeVisible({ timeout: 4000 });
+    await expect(dlg.getByText("Keep reading…")).toBeVisible({ timeout: 4000 });
+    await expect(dlg.getByText("I'll finish when you stop talking.")).toBeVisible();
     // No Apply button either: it closes by itself and says so.
     await expect(page.getByRole("status").filter({ hasText: "Calibrated" })).toBeVisible({
       timeout: 8000,

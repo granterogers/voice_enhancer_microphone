@@ -5,7 +5,9 @@
 use crate::callsim::{CallSim, ListenAs};
 use crate::meters::{MeterAggregator, UiMeters};
 use crate::tap::Tapped;
+use crate::voiceprints::VoiceStore;
 use resona_engine::voicecheck::{self, VoiceReport};
+use resona_engine::voiceid::Enrolled;
 use resona_engine::{
     AudioBackend, CalibrationPhase, Controller, DenoiserKind, Engine, EngineParams, LatencyReport,
     MeterFrame, MlMode, SimpleControls,
@@ -78,6 +80,27 @@ pub struct HostStatus {
     /// The mic has sent only digital silence for a few seconds: usually Windows blocking desktop
     /// apps from the microphone, or a muted/unplugged device.
     pub mic_silent: bool,
+    /// "Only my voice".
+    pub voice_id: VoiceIdStatus,
+}
+
+/// "Only my voice" for the UI.
+#[derive(Clone, Debug, Serialize, Default)]
+pub struct VoiceIdStatus {
+    /// The speaker model is available (false only if it failed to load).
+    pub available: bool,
+    /// Resona knows the user's voice on the current microphone.
+    pub learned: bool,
+    /// Seconds of speech that voiceprint was learned from.
+    pub learned_secs: f32,
+    /// Some voice was learned on another microphone (so "learn it for this mic" makes sense).
+    pub learned_elsewhere: bool,
+    /// Right now: "unknown", "me" or "other" (another voice is being kept out).
+    pub verdict: &'static str,
+    /// The last attempt to learn: "learned", "too_short" or "" (none yet), and a counter that
+    /// changes with each attempt.
+    pub last_result: &'static str,
+    pub result_gen: u64,
 }
 
 /// Which audio backend to run.
@@ -328,6 +351,20 @@ pub struct AudioHost {
     /// Since when the mic has delivered nothing but digital zeros (Windows privacy block, muted
     /// or broken device).
     zero_since: Mutex<Option<Instant>>,
+    voice: Mutex<VoiceState>,
+}
+
+/// Voiceprints and what has been applied to the engine.
+#[derive(Default)]
+struct VoiceState {
+    store: VoiceStore,
+    /// The mic whose voiceprint the engine has (None = nothing applied yet).
+    applied_mic: Option<String>,
+    seen_gen: u64,
+    last_result: &'static str,
+    result_gen: u64,
+    /// A voice check is learning the voice.
+    checking: bool,
 }
 
 impl AudioHost {
@@ -360,7 +397,13 @@ impl AudioHost {
             awake: Arc::new(AtomicBool::new(false)),
             ui_visible: AtomicBool::new(false),
             zero_since: Mutex::new(None),
+            voice: Mutex::new(VoiceState::default()),
         });
+        // Calibration's talking step learns the user's voice too.
+        host.ctl
+            .voice_id()
+            .learn_on_calibration
+            .store(true, Ordering::Relaxed);
         host.spawn_tap_worker(tap_rx);
         host.launch(capture_id);
         Ok(host)
@@ -368,6 +411,65 @@ impl AudioHost {
 
     pub fn controller(&self) -> &Controller {
         &self.ctl
+    }
+
+    /// Where voiceprints are kept (the app's data directory); loads the ones learned before.
+    pub fn set_voice_dir(&self, dir: &std::path::Path) {
+        let mut v = self.voice.lock().unwrap();
+        v.store = VoiceStore::load(dir);
+        v.applied_mic = None;
+    }
+
+    /// Forget the user's voice on every microphone.
+    pub fn forget_voices(&self) {
+        let mut v = self.voice.lock().unwrap();
+        v.store.forget();
+        v.applied_mic = None;
+        self.ctl.set_voiceprint(None);
+    }
+
+    /// Keep the engine's voiceprint in step: save what calibration or a voice check learned, and
+    /// switch voiceprints when the microphone changes.
+    fn voice_tick(&self, mic: &str, recording: bool) -> VoiceIdStatus {
+        let vid = self.ctl.voice_id();
+        let mut v = self.voice.lock().unwrap();
+        if v.checking && !recording {
+            v.checking = false;
+            self.ctl.set_voice_enrolling(false);
+        }
+        let (gen, learned) = vid.learned();
+        if gen != v.seen_gen {
+            v.seen_gen = gen;
+            v.result_gen += 1;
+            match learned {
+                Some(Enrolled::Learned(p)) => {
+                    let p = v.store.learn(mic, p);
+                    self.ctl.set_voiceprint(Some(p));
+                    v.applied_mic = Some(mic.to_string());
+                    v.last_result = "learned";
+                }
+                _ => v.last_result = "too_short",
+            }
+        }
+        // No mic name (the device is missing): keep what's applied.
+        if !mic.is_empty() && v.applied_mic.as_deref() != Some(mic) {
+            self.ctl.set_voiceprint(v.store.get(mic).cloned());
+            v.applied_mic = Some(mic.to_string());
+        }
+        let print = v.store.get(mic);
+        VoiceIdStatus {
+            available: vid.model.load(Ordering::Relaxed) != 2,
+            learned: print.is_some(),
+            learned_secs: print.map(|p| p.speech_secs).unwrap_or(0.0),
+            learned_elsewhere: print.is_none() && !v.store.is_empty(),
+            verdict: match vid.verdict.load(Ordering::Relaxed) {
+                1 => "me",
+                2 => "other",
+                _ => "unknown",
+            },
+            last_result: v.last_result,
+            result_gen: v.result_gen,
+        }
     }
 
     pub fn is_demo(&self) -> bool {
@@ -589,6 +691,7 @@ impl AudioHost {
                 .lock()
                 .unwrap()
                 .is_some_and(|t| t.elapsed() >= MIC_SILENT_AFTER),
+            voice_id: VoiceIdStatus::default(),
         };
         if let Some(r) = run.as_ref() {
             match &r.info {
@@ -618,6 +721,7 @@ impl AudioHost {
             + s.listen_as.latency_ms()
             + s.monitor_delay_ms as f32
             + MONITOR_OUTPUT_MS;
+        s.voice_id = self.voice_tick(&s.capture_name, s.recording == RecordingState::Recording);
         s
     }
 
@@ -739,6 +843,11 @@ impl AudioHost {
         c.rec = RecordingState::Recording;
         self.tap_on.store(true, Ordering::Relaxed);
         drop(c);
+        // A voice check (the user reading the script) also learns their voice.
+        if seconds >= VOICE_CHECK_SECONDS {
+            self.voice.lock().unwrap().checking = true;
+            self.ctl.set_voice_enrolling(true);
+        }
         self.refresh_idle(self.ctl.status().calibration);
     }
 
@@ -1085,6 +1194,39 @@ mod tests {
         assert_eq!(processed[299], 199.0);
         assert_eq!(c.block[0], 200.0);
         assert_eq!(c.block[299], 499.0);
+    }
+
+    #[test]
+    fn voiceprint_follows_the_mic_and_can_be_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut emb = vec![0.0f32; resona_ai::speaker::EMB_DIM];
+        emb[3] = 1.0;
+        let vp = resona_engine::voiceid::Voiceprint {
+            emb,
+            self_mean: 0.7,
+            self_low: 0.66,
+            speech_secs: 6.0,
+        };
+        let mut store = VoiceStore::load(dir.path());
+        store.learn("Some USB mic", vp.clone());
+        let host = AudioHost::start(EngineParams::default(), BackendChoice::Demo, None).unwrap();
+        host.set_voice_dir(dir.path());
+        // Learned on another mic only: not active on the demo mic.
+        let st = host.status().voice_id;
+        assert!(!st.learned && st.learned_elsewhere);
+        assert!(!host.ctl.voice_id().active.load(Ordering::Relaxed));
+        // Learned on this mic: applied.
+        let mut store = VoiceStore::load(dir.path());
+        store.learn("Demo microphone", vp);
+        host.set_voice_dir(dir.path());
+        let st = host.status().voice_id;
+        assert!(st.learned && st.learned_secs == 6.0, "{st:?}");
+        assert!(host.ctl.voice_id().active.load(Ordering::Relaxed));
+        host.forget_voices();
+        let st = host.status().voice_id;
+        assert!(!st.learned && !st.learned_elsewhere);
+        assert!(!host.ctl.voice_id().active.load(Ordering::Relaxed));
+        assert!(!VoiceStore::path(dir.path()).exists());
     }
 
     #[test]

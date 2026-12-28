@@ -102,6 +102,67 @@ bullets above.
   ≤ −90 dBFS. A new noise-only scene of snaps, claps and key clicks at −10 to +20 dB relative to
   speech must produce 0 openings and 0 non-zero output samples.
 
+### Only my voice (1.4)
+
+Owner: "I would play a video on YouTube … it was definitely not my voice, but that was getting
+through. If there's a way to identify what's my voice and just filter all the other stuff." The
+level-based "ignore quieter voices" can't do that: a video on laptop speakers is as loud as the
+user. So Resona now recognises the user's voice.
+
+- **Model: 3D-Speaker CAM++ (VoxCeleb, English), Apache-2.0**, 7 M parameters, 29.6 MB ONNX from
+  sherpa-onnx. WeSpeaker ResNet34 was rejected (CC BY 4.0 weights, twice as slow). It runs on
+  tract like the other models. tract can't plan it with a symbolic frame count, so it runs on fixed
+  one-second windows (98 fbank frames). Shorter clips are tiled; longer ones are averaged over
+  windows. About 60 ms per window on one core.
+- **Pipeline.** The audio thread decimates the *denoised* signal to 16 kHz and pushes 10 ms blocks
+  and the VAD probability into a lock-free ring. A "resona-voiceid" thread scores the newest ≤ 1 s
+  of speech: first at 0.5 s of speech, then every 250 ms. Scores come back through a second ring.
+  On the audio thread, `VoicePolicy` turns them into a verdict (unknown / me / other) that lasts
+  3 s of audio. "Other" vetoes the gate: it can't open, and an open gate closes back-dated to the
+  oldest look-ahead audio, cancelling an opening that hasn't been played yet. No allocation,
+  lock or syscall is added to the audio thread (`tests/voiceid_rt.rs`, counting allocator).
+- **Thresholds from real voices.** 22 Piper voices (internal test only; never committed): EER
+  4.4 % on 0.5 s windows, 1.3 % at 1 s, 0 % at 1.5 s. A user's own 1 s windows score 0.46–0.68 at
+  the 2nd percentile; another voice's 99th percentile is 0.36–0.57 (mean 0.2). Two thresholds:
+  "me" above 0.50, "other" below 0.42 at 1 s; 0.45 / 0.25 at 0.5 s, where the two overlap.
+  Simulated on every pair, 100 % of genuine segments end as "me" (none ever "other"), 97 % of other
+  voices end as "other" (median at the first 0.5 s score), and 6 % are ever taken for the user.
+  A voiceprint whose own windows scatter more (a noisy mic) lowers its thresholds by up to 0.2.
+  Changing a mid-sentence "me" to "other" takes two low scores, so one odd second doesn't cut the
+  user off.
+- **Learning the voice.** Calibration's talking step (now a longer passage, finishing when the
+  user stops) and the Voice check collect speech blocks (≥ 2.5 s, up to 40 s). They produce a
+  voiceprint: a 512-number unit embedding, how consistent the user's own windows are, and the
+  seconds it came from. One voiceprint per microphone, because a headset in call mode and a USB
+  mic sound different to the model. A second enrolment on the same mic is merged, weighted by
+  seconds. Stored in `voiceprints.json` (see PRIVACY); "Forget my voice" deletes it. With no
+  voiceprint for the current mic, the feature is idle and the model isn't loaded.
+- **Limits (documented in the app and README).** A new voice after silence can be heard for up to
+  its first ~0.5 s: the 200 ms look-ahead hides some of it, and scoring needs half a second of
+  speech. When the user and another voice talk at once, the other voice comes through with the
+  user's. Removing it would need target-speaker *extraction*, a separate model that could change
+  the user's voice. espeak's voices all sound alike to the model (different voices score
+  0.74–0.78), so the CI scene uses the most distinct pair. Real voices separate far better.
+- **Eval** (`voiceid` scene, espeak): the user and a "TV" voice (−6 dB) take turns across 14
+  sentences with 0.6–5 s pauses over office noise. With only-my-voice on, the TV is heard 38 % of
+  its talking time instead of 100 %, never more than 2.5 s at once. The user's onsets stay intact
+  (6/7; the miss is answering 0.6 s after the TV, while the "other" verdict still stands) and no
+  sentence of the user's loses more than 2.5 dB.
+
+### Calibration waits for you (1.4)
+
+Owner: "I'm not sure if you're waiting for me. You should wait for me to say the sentence before
+you close it." Calibration used to listen for a fixed 4 s after the first word. Now it ends once
+at least 2.5 s have passed and there has been a full second below the room level + 6 dB, or at
+15 s. The progress bar stops at 95 % until then, and the dialog says "I'll finish when you stop
+talking".
+
+### Fixed-size window (1.4)
+
+Maximised, the one-column layout spread out ("all over the place"). The window is now a fixed
+440 × 720 (resizable and maximizable off). Its content scrolls, and turning on expert controls
+widens it from code to fit the panel.
+
 ## Evaluation
 
 - Speech fixtures are synthetic TTS (espeak-ng on Linux, SAPI on Windows) with original sentences — no licensed corpora in the repo; scene noise is synthesised (babble from TTS, pink/brown noise, events).

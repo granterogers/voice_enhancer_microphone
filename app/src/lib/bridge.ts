@@ -53,6 +53,8 @@ export interface Bridge {
   openVoiceCheckFolder(path: string): Promise<void>;
   /** Play the raw mic (time-aligned) in the live monitor instead of Resona; the call is unaffected. */
   setMonitorRaw(raw: boolean): Promise<void>;
+  /** Forget your voice on every microphone (deletes the voiceprints). */
+  forgetVoice(): Promise<void>;
   exportDiagnostics(): Promise<string>;
   openUrl(url: string): Promise<void>;
   /** Start the installed update now (only once `UpdateInfo.ready`). */

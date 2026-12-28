@@ -91,7 +91,8 @@ impl OfflineSession {
     }
 
     /// Run both Calibrate steps: 3 s of `noise` (the user is silent), then `speech` (the user says
-    /// a sentence in the same room) until 4 s from the first word. Returns the suggested input trim (dB).
+    /// a sentence in the same room) followed by `noise` until the step notices they've stopped.
+    /// Returns the suggested input trim (dB).
     pub fn calibrate_with_speech(&mut self, noise: &[f32], speech: &[f32]) -> f32 {
         self.run_calibration(noise, Some(speech));
         self.controller.status().calib_suggested_trim_db
@@ -102,21 +103,24 @@ impl OfflineSession {
         self.controller.start_calibration(speech.is_none());
         let mut out = [0.0f32; HOP];
         let mut i = 0;
+        let mut speech_from = None;
         loop {
             let phase = self.controller.status().calibration;
-            if phase == CalibrationPhase::Done || i > 2000 {
+            if phase == CalibrationPhase::Done || i > 4000 {
                 break;
             }
-            let src = match (phase, speech) {
-                (CalibrationPhase::Speech, Some(s)) => s,
-                _ => noise,
-            };
             let mut blk = [0.0f32; HOP];
             for (k, v) in blk.iter_mut().enumerate() {
-                *v = src
-                    .get((i * HOP + k) % src.len().max(1))
-                    .copied()
-                    .unwrap_or(0.0);
+                let n = i * HOP + k;
+                let room = noise.get(n % noise.len().max(1)).copied().unwrap_or(0.0);
+                *v = match (phase, speech) {
+                    // The sentence once (in the room), then the room again.
+                    (CalibrationPhase::Speech, Some(s)) => {
+                        let from = *speech_from.get_or_insert(i * HOP);
+                        s.get(n - from).copied().unwrap_or(room)
+                    }
+                    _ => room,
+                };
             }
             self.engine.process_block(&blk, &mut out);
             i += 1;

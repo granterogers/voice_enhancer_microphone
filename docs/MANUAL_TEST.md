@@ -19,7 +19,8 @@ Use `Resona-Setup.exe` / `Resona.exe` from the release candidate (the CI artifac
 | 1.4 | Reinstall VB-CABLE, relaunch | Step 2 shows "VB-CABLE found" |
 | 1.5 | Pick the headset mic, talk | "Your mic" meter moves — also after waiting 2 min on this step, and with VB-CABLE uninstalled |
 | 1.5a | Settings → Privacy & security → Microphone → turn off *Let desktop apps access your microphone*, return to step 3 | Within ~3 s: "Your mic is sending pure silence" and an *Open microphone settings* button that opens that page; turning access back on clears it |
-| 1.6 | Recalibrate (also after 2 min with no call app open) | Starts at once: "Stay quiet… 3, 2, 1" with the sentence already shown; "Now read this out loud" waits for you (take your time), "Keep going…" with a progress bar for ~4 s; then it closes by itself with a "Calibrated" toast. No Start or Apply buttons |
+| 1.6 | Recalibrate (also after 2 min with no call app open) | Starts at once: "Stay quiet… 3, 2, 1" with the passage already shown; "Now read this out loud" waits for you (take your time); "Keep reading… I'll finish when you stop talking" while you read, slowly or quickly — it never closes mid-sentence; about a second after your last word it closes by itself with a "Calibrated" toast. No Start or Apply buttons |
+| 1.6a | After calibrating, look at **Only my voice** in the Your voice card | It's on: "Voices that aren't yours … stay out of your call" |
 | 1.6b | Recalibrate and say nothing for 15 s | "I didn't hear you" with **Try again** |
 | 1.7 | Finish | Main window; tray icon present |
 
@@ -61,7 +62,12 @@ Join a Teams/Zoom test call (Teams: Settings → Devices → "Make a test call")
 | 4.2 | Close the panel, reopen | Recording gone (privacy); Listen as and delay remembered |
 | 4.2a | Main screen → Hear yourself → **Listen to my voice**, then "3 s later" | Say a sentence; you hear it 3 s later in headphones; switching back to "Live" is immediate (≈ 0.25 s behind you) |
 | 4.2c | Move to a noisier room, main screen → **Recalibrate** | Calibration runs (stay quiet, then talk); the gate stops opening for the new room's noise |
-| 4.2c | Listening, flip **Raw mic** / **With Resona** while talking | Raw is your bare mic (background noise included) at the same moment in time — no jump; a call hears Resona throughout |
+| 4.2c | Listening, flip the big **Resona effects** switch Off / On while talking | Off is your bare mic (background noise included) at the same moment in time — no jump; a call hears Resona throughout |
+| 4.2h | Only my voice on, in a call: play a YouTube video with someone talking on your speakers, silent yourself | The call hears at most the first half second or so of each new burst of the video's voice, then silence; "Keeping another voice out of your call right now" shows under the switch |
+| 4.2i | Same, now talk yourself between the video's sentences | Your sentences come through whole (first syllables included) |
+| 4.2j | Switch to another microphone | The switch asks you to recalibrate or do a voice check on this mic; after that it's on for this mic, and switching back keeps the first mic's voice |
+| 4.2k | Settings → Privacy → **Forget my voice** | Toast "Resona forgot your voice"; the switch asks to learn it again; `%APPDATA%\app.resona.desktop\voiceprints.json` is gone |
+| 4.2l | Window: try to maximise it (title-bar double-click, Win+Up) and drag its edges | Nothing changes size; the content scrolls up and down |
 | 4.2d | Listening, switch Speakers to another device in the Microphone and speakers card, then back to the headphones | The monitor follows within about a second each time and "Playing on" names the device; it never stops |
 | 4.2e | Main screen → **Voice check** → Start; stay quiet, then read the sentences; **I'm done** | Results within a second: two scores and plain findings; Play raw mic / with Resona play the take; on a Bluetooth headset in call mode it says "sounds like a phone line" |
 | 4.2f | In the results: **Save the recordings**, then **Open folder** | Explorer opens `Documents\Resona\Voice check N` with "1 - raw mic.wav", "2 - with Resona.wav" and report.json; both play and line up |

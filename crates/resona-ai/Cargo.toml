@@ -18,3 +18,4 @@ nnnoiseless = { workspace = true }
 anyhow = { workspace = true }
 log = { workspace = true }
 serde = { workspace = true }
+realfft = "3.5"

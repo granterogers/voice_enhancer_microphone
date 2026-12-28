@@ -1,14 +1,16 @@
 <script lang="ts">
-  // Calibrate starts the moment this opens: 3 s of quiet (the sentence is already on screen, so
-  // you can read ahead), then it waits for your first word and listens for 4 s, then applies the
-  // result and closes by itself. No Start or Apply buttons.
+  // Calibrate starts the moment this opens: 3 s of quiet (the sentences are already on screen, so
+  // you can read ahead), then it waits for your first word and listens until you've stopped
+  // talking (a second of quiet after at least 2.5 s; 15 s at most), then applies the result and
+  // closes by itself. No Start or Apply buttons. What you read also teaches Resona your voice.
   import { onMount } from "svelte";
   import { app } from "../lib/app.svelte";
   import Dialog from "./Dialog.svelte";
   import Meter from "./Meter.svelte";
   import MicProblem from "./MicProblem.svelte";
 
-  const SENTENCE = "The quick brown fox jumps over the lazy dog while I check my microphone.";
+  const SENTENCE =
+    "The quick brown fox jumps over the lazy dog while I check my microphone. This is how I sound on my calls.";
 
   const phase = $derived(app.status?.calibration ?? "idle");
   const progress = $derived(app.status?.calib_progress ?? 0);
@@ -68,7 +70,8 @@
   {:else if waiting}
     <p class="big" role="status">Now read this out loud</p>
   {:else}
-    <p class="big" role="status">Keep going…</p>
+    <p class="big" role="status">{progress >= 0.95 ? "Finish, then pause…" : "Keep reading…"}</p>
+    <p>I'll finish when you stop talking.</p>
   {/if}
   {#if !unheard}
     <blockquote class:dim={quiet}>“{SENTENCE}”</blockquote>

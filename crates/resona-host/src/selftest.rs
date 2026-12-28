@@ -22,6 +22,16 @@ pub fn run(seconds: f64) -> Report {
             lines.push(format!("engine: FAIL — {e:#}"));
         }
     }
+    match speaker_check() {
+        Ok((ok, msg)) => {
+            pass &= ok;
+            lines.push(msg);
+        }
+        Err(e) => {
+            pass = false;
+            lines.push(format!("speaker model: FAIL — {e:#}"));
+        }
+    }
     let (ok, msg) = devices_check();
     pass &= ok;
     lines.push(msg);
@@ -58,6 +68,27 @@ fn engine_check(seconds: f64) -> anyhow::Result<(bool, String)> {
             st.latency_ms,
             st.denoiser,
             st.ml_decision
+        ),
+    ))
+}
+
+/// "Only my voice": the speaker model loads and turns a second of voice into a unit embedding.
+fn speaker_check() -> anyhow::Result<(bool, String)> {
+    use resona_ai::speaker::{SpeakerEmbedder, SPK_RATE};
+    let t0 = std::time::Instant::now();
+    let mut e = SpeakerEmbedder::new()?;
+    let pcm: Vec<f32> = (0..SPK_RATE)
+        .map(|i| 0.3 * resona_engine::testsig::voice_like(i as f64 / SPK_RATE as f64) as f32)
+        .collect();
+    let emb = e.embed(&pcm)?;
+    let norm = emb.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let ok = emb.iter().all(|v| v.is_finite()) && (norm - 1.0).abs() < 1e-3;
+    Ok((
+        ok,
+        format!(
+            "speaker model: {} — embedding norm {norm:.3}, {:.0} ms",
+            if ok { "PASS" } else { "FAIL" },
+            t0.elapsed().as_secs_f64() * 1000.0
         ),
     ))
 }

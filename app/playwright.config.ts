@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://localhost:4173",
-    viewport: { width: 440, height: 760 },
+    viewport: { width: 440, height: 720 },
     deviceScaleFactor: 2,
     colorScheme: "dark",
     reducedMotion: "reduce",

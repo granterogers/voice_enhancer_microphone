@@ -22,6 +22,14 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   claps and key clicks are rejected), and between sentences the call gets digital silence,
   exactly zero. It looks 200 ms ahead so first syllables aren't clipped, and learns your level
   so quieter background voices don't open it.
+* **Only my voice** — Resona learns how you sound while you calibrate (or do a voice check) and
+  keeps other voices out of your call: a YouTube video, the TV, a colleague nearby. A small
+  speaker-recognition model ([3D-Speaker CAM++](https://github.com/modelscope/3D-Speaker)) checks
+  every quarter second of speech against your voiceprint on a background thread; another voice
+  keeps the gate shut and a late verdict cuts what is still in the 200 ms look-ahead. A new voice
+  can slip through for its first half second or so, and a voice talking *over* you comes through
+  with you. One voiceprint per microphone (512 numbers, never audio), kept on your PC; Settings →
+  *Forget my voice* deletes them.
 * **Broadcast voice chain** — high-pass, mud/boxiness cuts, warmth, presence, air, de-esser,
   compressor, gentle saturation, a −18 dBFS leveler and a true-peak limiter.
 * **Made for calls** — global mute hotkey (Ctrl+Alt+M), A/B compare with the raw mic, "Live in
@@ -31,8 +39,8 @@ talking, and gives your voice a broadcast polish — in about 32 ms, entirely on
   test, both playable **as a caller would hear you** on a Teams/Zoom/Meet call, a weak
   connection or a phone line — plus tray and start with Windows.
 * **One window** — click the tray icon and everything is on one screen: Resona's live state and
-  level meters, your voice settings, "Hear yourself" (with a **Raw mic / With Resona** switch so
-  you can judge the microphone itself), and your Windows microphone and speakers or headphones,
+  level meters, your voice settings, "Hear yourself" (with a big **Resona effects On/Off** switch
+  so you can flip between the bare microphone and Resona while you listen), and your Windows microphone and speakers or headphones,
   with a level bar per device and volume and mute for both.
 * **Voice check** — read a few sentences and Resona tells you, in plain words, how good your
   microphone is (level, background noise, Bluetooth-style narrow sound, boomy or thin) and what
@@ -100,11 +108,12 @@ flowchart LR
   subgraph audio ["Audio thread (MMCSS Pro Audio, no alloc/locks/IO)"]
     ad --> pre["Trim · DC · high-pass"]
     pre --> dfn["DeepFilterNet3-LL"]
-    dfn --> gate["Voice gate<br/>Silero VAD + level"]
+    dfn --> gate["Voice gate<br/>Silero VAD + level<br/>+ only my voice"]
     gate --> chain["EQ · warmth · presence · air<br/>de-esser · compressor · saturation"]
     chain --> lev["Leveler −18 LUFS · true-peak limiter"]
   end
   dfn <-. "lock-free rings" .-> worker["Inference worker thread"]
+  dfn <-. "16 kHz speech · verdicts" .-> vid["Speaker ID thread<br/>(CAM++)"]
   lev --> ren["WASAPI render"] --> cable["VB-CABLE"] --> app["Teams · Zoom · Meet"]
   ui["Tauri UI (Svelte)"] <-. "ArcSwap params · meter ring" .-> audio
 ```

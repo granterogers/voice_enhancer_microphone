@@ -10,9 +10,11 @@ use crate::delay::DelayLine;
 use crate::meters::MeterFrame;
 use crate::ml::{MlMode, MlStage, MlStats};
 use crate::params::EngineParams;
+use crate::voiceid::{Score, Verdict, VidBlock, VidShared, VoiceId, VoicePolicy, VID_BLOCK};
 use arc_swap::ArcSwap;
 use resona_ai::{DenoiserKind, HOP};
 use resona_dsp::gate::GateState;
+use resona_dsp::resample::Decimate3;
 use resona_dsp::smooth::{BypassFade, Smoothed};
 use resona_dsp::util::{pow_to_db, sanitize};
 use resona_dsp::SAMPLE_RATE;
@@ -47,10 +49,16 @@ pub enum CalibrationPhase {
 }
 
 const CALIB_BLOCKS: u32 = 300; // quiet step: 3 s
-/// Talking step: 4 s of the user talking, counted from their first word (the sentence is on
-/// screen from the start, so they can read ahead during the quiet step)…
-const CALIB_SPEECH_BLOCKS: u32 = 400;
-/// …waiting up to 15 s for that first word before giving up ("didn't hear you").
+/// Talking step: from the user's first word (the sentence is on screen from the start, so they
+/// can read ahead during the quiet step) until they stop — a second of quiet after at least
+/// 2.5 s — so the whole sentence is heard however fast they read…
+const CALIB_SPEECH_MIN: u32 = 250;
+const CALIB_END_QUIET: u32 = 100;
+/// …and at most 15 s;
+const CALIB_SPEECH_MAX: u32 = 1500;
+/// the progress bar assumes about 5 s.
+const CALIB_SPEECH_EXPECTED: f32 = 500.0;
+/// Waiting up to 15 s for that first word before giving up ("didn't hear you").
 const CALIB_SPEECH_WAIT: u32 = 1500;
 const CALIB_FIRST_WORD_BLOCKS: u32 = 10;
 
@@ -138,7 +146,18 @@ pub struct Engine {
     calib_room_acc: f64,
     /// Consecutive blocks clearly above the room, before the first word counts.
     calib_loud_run: u32,
+    /// Consecutive blocks near the room's level after the first word (they've stopped).
+    calib_quiet_run: u32,
     was_idle: bool,
+    // Voice ID ("only my voice").
+    vid: VoiceId,
+    vid_shared: Arc<VidShared>,
+    vid_policy: VoicePolicy,
+    vid_dec: Decimate3,
+    vid_block: VidBlock,
+    vid_seq: u64,
+    vid_scores: [Option<Score>; 4],
+    vid_was_enrolling: bool,
 }
 
 /// UI side.
@@ -152,6 +171,7 @@ pub struct Controller {
     current: Mutex<(DenoiserKind, f32)>,
     ml_info: Arc<Mutex<MlInfo>>,
     building: Arc<AtomicBool>,
+    vid: Arc<VidShared>,
 }
 
 /// What the controller knows about the current neural stage: decision text, stats, kind,
@@ -206,6 +226,12 @@ pub fn create(
         ml.pipeline_delay(),
     )));
     let ml_stats = ml.stats().clone();
+    let vid_shared = Arc::new(VidShared::default());
+    // Offline and simulations score in-line (deterministic); live on a background thread.
+    let vid = match mode {
+        MlMode::Sync | MlMode::Lockstep => VoiceId::sync(),
+        _ => VoiceId::spawn(vid_shared.clone()),
+    };
     let mut e = Engine {
         chain,
         ml,
@@ -227,7 +253,20 @@ pub fn create(
         calib_heard: false,
         calib_room_acc: 0.0,
         calib_loud_run: 0,
+        calib_quiet_run: 0,
         was_idle: false,
+        vid,
+        vid_shared: vid_shared.clone(),
+        vid_policy: VoicePolicy::default(),
+        vid_dec: Decimate3::new(),
+        vid_block: VidBlock {
+            seq: 0,
+            pcm: [0.0; VID_BLOCK],
+            vad: 0.0,
+        },
+        vid_seq: 0,
+        vid_scores: [None; 4],
+        vid_was_enrolling: false,
     };
     e.apply_params(p);
     let c = Controller {
@@ -240,6 +279,7 @@ pub fn create(
         current: Mutex::new((p.denoiser, p.atten_limit_db)),
         ml_info,
         building: Arc::new(AtomicBool::new(false)),
+        vid: vid_shared,
     };
     Ok((e, c))
 }
@@ -395,6 +435,7 @@ impl Engine {
         self.ml.set_attenuation_limit_db(lim);
         let vad = self.ml.process(output);
         let denoised_rms = resona_dsp::util::rms(output);
+        self.voice_id_step(output, vad);
         self.calibration_step(in_level.rms);
         self.chain.process_post(output, vad);
 
@@ -458,6 +499,53 @@ impl Engine {
         }
     }
 
+    /// Voice ID: hand the denoised block to the scorer, turn scores into a verdict, and keep the
+    /// gate shut for voices that aren't the user's.
+    fn voice_id_step(&mut self, denoised: &[f32], vad: f32) {
+        self.vid_seq += 1;
+        let on = self.p.voice_id && self.vid_shared.active.load(Ordering::Relaxed);
+        let enrolling = self.vid_shared.enrolling.load(Ordering::Relaxed);
+        // One more block after enrolment ends, so the scorer sees it end and learns.
+        let ending = std::mem::replace(&mut self.vid_was_enrolling, enrolling) && !enrolling;
+        if on || enrolling || ending {
+            self.vid_dec.process(denoised, &mut self.vid_block.pcm);
+            self.vid_block.seq = self.vid_seq;
+            self.vid_block.vad = vad;
+            self.vid
+                .exchange(&self.vid_block, &self.vid_shared, &mut self.vid_scores);
+            let th = self.vid_shared.thresholds();
+            for s in self.vid_scores.iter().flatten() {
+                self.vid_policy.on_score(self.vid_seq, *s, th);
+            }
+        } else {
+            self.vid_policy.reset();
+        }
+        let verdict = if on {
+            self.vid_policy.verdict(self.vid_seq)
+        } else {
+            Verdict::Unknown
+        };
+        self.chain.gate.set_voice_veto(verdict == Verdict::Other);
+        self.vid_shared.verdict.store(
+            match verdict {
+                Verdict::Unknown => 0,
+                Verdict::Me => 1,
+                Verdict::Other => 2,
+            },
+            Ordering::Relaxed,
+        );
+    }
+
+    /// Openings the gate refused or cut short because the voice wasn't the user's.
+    pub fn gate_voice_vetoes(&self) -> u64 {
+        self.chain.gate.voice_vetoes
+    }
+
+    /// Voice ID state (offline tools: set a voiceprint, enrol).
+    pub fn voice_id(&self) -> &Arc<VidShared> {
+        &self.vid_shared
+    }
+
     fn calibration_step(&mut self, in_rms: f32) {
         if self.shared.calib_request.swap(false, Ordering::AcqRel) {
             self.calib_n = 0;
@@ -466,6 +554,8 @@ impl Engine {
             self.calib_heard = false;
             self.calib_room_acc = 0.0;
             self.calib_loud_run = 0;
+            self.calib_quiet_run = 0;
+            self.vid_shared.enrolling.store(false, Ordering::Release);
             self.shared.calib_progress.set(0.0);
             self.shared
                 .calib_phase
@@ -514,6 +604,10 @@ impl Engine {
                         self.calib_heard = true;
                         self.calib_n = 1;
                         self.chain.gate.begin_calibration();
+                        // Learn the voice from the sentence too.
+                        if self.vid_shared.learn_on_calibration.load(Ordering::Relaxed) {
+                            self.vid_shared.enrolling.store(true, Ordering::Release);
+                        }
                     } else if self.calib_n >= CALIB_SPEECH_WAIT {
                         // Nobody spoke: keep the room measurement, suggest nothing for the voice.
                         self.shared.calib_trim_db.set(0.0);
@@ -532,10 +626,19 @@ impl Engine {
                     self.calib_speech_acc += (in_rms as f64).powi(2);
                     self.calib_speech_n += 1;
                 }
+                // Done when they've stopped: a second near the room's level after 2.5 s.
+                let room_db = pow_to_db((self.calib_room_acc / CALIB_BLOCKS as f64) as f32);
+                if db < room_db + 6.0 {
+                    self.calib_quiet_run += 1;
+                } else {
+                    self.calib_quiet_run = 0;
+                }
+                let stopped =
+                    self.calib_n >= CALIB_SPEECH_MIN && self.calib_quiet_run >= CALIB_END_QUIET;
                 self.shared
                     .calib_progress
-                    .set(self.calib_n as f32 / CALIB_SPEECH_BLOCKS as f32);
-                if self.calib_n >= CALIB_SPEECH_BLOCKS {
+                    .set((self.calib_n as f32 / CALIB_SPEECH_EXPECTED).min(0.95));
+                if stopped || self.calib_n >= CALIB_SPEECH_MAX {
                     let trim = if self.calib_speech_n > 20 {
                         let rms_db =
                             pow_to_db((self.calib_speech_acc / self.calib_speech_n as f64) as f32);
@@ -547,6 +650,7 @@ impl Engine {
                     let talker = self.chain.gate.finish_talker_calibration();
                     self.shared.calib_talker_db.set(talker.unwrap_or(f32::NAN));
                     self.shared.calib_progress.set(1.0);
+                    self.vid_shared.enrolling.store(false, Ordering::Release);
                     self.shared
                         .calib_phase
                         .store(CalibrationPhase::Done as u8, Ordering::Release);
@@ -568,6 +672,24 @@ impl CloneRef for Arc<MlStats> {
 }
 
 impl Controller {
+    /// Voice ID state: model, verdict, enrolment results.
+    pub fn voice_id(&self) -> &Arc<VidShared> {
+        &self.vid
+    }
+
+    /// Use this voiceprint (the user's voice on the current mic), or none.
+    pub fn set_voiceprint(&self, p: Option<crate::voiceid::Voiceprint>) {
+        let has = p.is_some();
+        self.vid.set_print(p);
+        self.vid.active.store(has, Ordering::Release);
+    }
+
+    /// Learn the voice from what the mic hears until this is turned off (calibration does this
+    /// by itself during its talking step).
+    pub fn set_voice_enrolling(&self, on: bool) {
+        self.vid.enrolling.store(on, Ordering::Release);
+    }
+
     pub fn params(&self) -> EngineParams {
         **self.shared.params.load()
     }

@@ -11,10 +11,12 @@ pub mod dfn;
 pub mod models;
 pub mod rnnoise;
 pub mod silero;
+pub mod speaker;
 
 pub use dfn::{DfnDenoiser, DfnVariant};
 pub use rnnoise::RnnoiseDenoiser;
 pub use silero::SileroVad;
+pub use speaker::SpeakerEmbedder;
 
 use serde::{Deserialize, Serialize};
 

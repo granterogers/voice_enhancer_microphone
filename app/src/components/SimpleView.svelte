@@ -23,13 +23,25 @@
   const monitor = $derived(app.status?.monitor ?? false);
   const raw = $derived(app.status?.monitor_raw ?? false);
   const playingOn = $derived(app.status?.monitor_device ?? "");
-  const SOURCES = [
-    { raw: false, name: "With Resona" },
-    { raw: true, name: "Raw mic" },
-  ];
   function setRaw(v: boolean) {
     void app.bridge?.setMonitorRaw(v);
   }
+
+  // "Only my voice"
+  const vid = $derived(app.status?.voice_id);
+  const voiceOn = $derived(app.params.voice_id);
+  const voiceHint = $derived.by(() => {
+    if (!vid) return "";
+    if (!vid.available) return "Not available: the voice model didn't load.";
+    if (!vid.learned)
+      return vid.learned_elsewhere
+        ? "Resona knows your voice on another mic. Recalibrate or do a voice check to learn it on this one."
+        : "Recalibrate or do a voice check so Resona learns how you sound.";
+    if (!voiceOn) return "Off: every voice the mic hears reaches your call.";
+    return vid.verdict === "other"
+      ? "Keeping another voice out of your call right now."
+      : "Voices that aren't yours (a video, the TV, someone nearby) stay out of your call.";
+  });
   const DELAYS = [
     { ms: 0, name: "Live" },
     { ms: 1000, name: "1 s later" },
@@ -101,6 +113,18 @@
     hint="Adds depth and body, like a good studio mic. Lower sounds more like your bare mic."
     onchange={(v) => app.setSimple({ ...app.simple, richness: v })}
   />
+  <div class="onlyme" class:keeping={voiceOn && vid?.learned && vid.verdict === "other"}>
+    <Toggle
+      id="only-me"
+      label="Only my voice"
+      hint={voiceHint}
+      checked={voiceOn && (vid?.learned ?? false)}
+      onchange={(v) => {
+        if (vid?.learned) app.edit((p) => (p.voice_id = v));
+        else app.dialog = "calibrate";
+      }}
+    />
+  </div>
   <div class="recal">
     <p id="vc-hint">
       How do you really sound? Read a few sentences and see what your mic and Resona do to your
@@ -124,7 +148,7 @@
   </div>
 </section>
 
-<section class="card" aria-labelledby="hear-title">
+<section class="card" aria-labelledby="hear-title" id="hear">
   <div class="card-head with-icon">
     <Icon name="headphones" size={22} />
     <div>
@@ -139,36 +163,25 @@
     onchange={(v) => app.bridge?.setMonitor(v)}
   />
   {#if monitor}
-    <div
-      class="segs"
-      role="radiogroup"
-      aria-label="What to hear"
+    <button
+      type="button"
+      class="ab"
+      class:off={raw}
+      role="switch"
+      aria-checked={!raw}
       aria-describedby="src-hint"
-      tabindex="-1"
-      onkeydown={(e) =>
-        roving(
-          e,
-          SOURCES.map((x) => x.raw),
-          raw,
-          setRaw,
-        )}
+      onclick={() => setRaw(!raw)}
     >
-      {#each SOURCES as x (x.name)}
-        <button
-          role="radio"
-          class="seg"
-          aria-checked={raw === x.raw}
-          tabindex={raw === x.raw ? 0 : -1}
-          onclick={() => setRaw(x.raw)}>{x.name}</button
-        >
-      {/each}
-    </div>
+      <span class="ab-label">Resona effects</span>
+      <span class="ab-state">{raw ? "Off" : "On"}</span>
+      <span class="ab-knob" aria-hidden="true"></span>
+    </button>
     <p class="small" id="src-hint">
       {#if raw}
-        Your microphone exactly as it is, with nothing added or taken away. Only you hear this: your
+        You're hearing your bare microphone, nothing added or taken away. Only you hear this: your
         call still gets Resona.
       {:else}
-        What others hear on your calls. Flip to Raw mic to judge the microphone itself.
+        You're hearing what others hear on your calls. Tap to switch the effects off and compare.
       {/if}
     </p>
     <div
@@ -209,8 +222,8 @@
   {/if}
   <Toggle
     id="compare"
-    label="Turn Resona off to compare"
-    hint="Your call hears the raw mic too while this is on. Shortcut: {app.settings.hotkey_bypass}."
+    label="Bypass Resona on my call"
+    hint="Your call gets the raw mic while this is on. Shortcut: {app.settings.hotkey_bypass}."
     checked={app.bypass}
     onchange={() => app.toggleBypass()}
   />
@@ -302,6 +315,76 @@
   }
   .playing {
     overflow-wrap: anywhere;
+  }
+  .onlyme {
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+  }
+  .onlyme.keeping :global(p) {
+    color: var(--live);
+  }
+  .ab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 52px;
+    padding: 0 76px 0 16px;
+    border-radius: 14px;
+    border: 1px solid var(--live);
+    background: color-mix(in srgb, var(--live) 14%, transparent);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ab-label {
+    flex: 1;
+    font-weight: 600;
+  }
+  .ab-state {
+    font-weight: 600;
+    color: var(--live);
+  }
+  .ab-knob {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    width: 48px;
+    height: 28px;
+    margin-top: -14px;
+    border-radius: 999px;
+    background: var(--live);
+  }
+  .ab-knob::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 23px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--surface-1);
+    transition: left 120ms ease;
+  }
+  .ab.off {
+    border-color: var(--hairline-2);
+    background: transparent;
+  }
+  .ab.off .ab-state {
+    color: var(--text-2);
+  }
+  .ab.off .ab-knob {
+    background: var(--hairline-2);
+  }
+  .ab.off .ab-knob::after {
+    left: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ab-knob::after {
+      transition: none;
+    }
   }
   .playing :global(svg) {
     vertical-align: -2px;

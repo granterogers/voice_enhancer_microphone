@@ -44,6 +44,27 @@ pub struct ChatterResult {
     pub nonzero_samples: u64,
 }
 
+/// "Only my voice": the user and another voice taking turns.
+#[derive(Serialize, Debug, Clone)]
+pub struct VoiceIdResult {
+    /// Seconds of speech the voiceprint was learned from, and how well its pieces matched it.
+    pub enrolled_secs: f32,
+    pub self_low: f32,
+    /// Share of the other voice's samples that come out (not exactly 0), voice ID off / on (%).
+    pub other_heard_off_pct: f64,
+    pub other_heard_on_pct: f64,
+    /// Longest stretch of the other voice heard, per utterance: worst and mean (s).
+    pub other_leak_max_s: f64,
+    pub other_leak_mean_s: f64,
+    /// The user's onsets kept with voice ID on (first 30 ms ≥ −3 dB vs voice ID off).
+    pub me_onsets_ok: usize,
+    pub me_onsets_total: usize,
+    /// Worst per-utterance energy of the user's speech, voice ID on vs off (dB).
+    pub me_worst_energy_db: f64,
+    /// Openings refused or cut short for the other voice.
+    pub vetoes: u64,
+}
+
 #[derive(Serialize, Debug, Clone)]
 pub struct Check {
     pub name: String,
@@ -60,6 +81,8 @@ pub struct EvalReport {
     pub presets: String,
     pub mixes: Vec<MixResult>,
     pub chatter: Vec<ChatterResult>,
+    /// Absent when the fixtures have no voice-ID scene or the model isn't available.
+    pub voiceid: Option<VoiceIdResult>,
     pub latency_measured_ms: f64,
     pub latency_reported_ms: f64,
     /// Whole block with DeepFilterNet computed inline (offline, unpaced): worst case.
@@ -102,6 +125,127 @@ fn ai_only(mut p: EngineParams) -> EngineParams {
     p.leveler_enabled = false;
     p.limiter_enabled = false;
     p
+}
+
+/// The voice-ID scene, twice: voice ID off (the gate alone) and on (voice learned from the
+/// enrolment clip through the engine, as calibration does).
+fn eval_voiceid(
+    dir: &Path,
+    v: &crate::fixtures::VoiceIdFixture,
+    params: EngineParams,
+) -> anyhow::Result<Option<VoiceIdResult>> {
+    use resona_engine::voiceid::Enrolled;
+    if !resona_ai::models::available(resona_ai::models::CAMPP) {
+        eprintln!("voice ID: model not available, skipped");
+        return Ok(None);
+    }
+    let enrol = wav::read_48k_mono(&dir.join(&v.enrol))?;
+    let x = wav::read_48k_mono(&dir.join(&v.file))?;
+    let room = &x[..(1.4 * FS) as usize];
+    /// Output, voice vetoes, and (speech seconds, self-match) of what was learned.
+    type Run = (Vec<f32>, u64, Option<(f32, f32)>);
+    let run = |on: bool| -> anyhow::Result<Run> {
+        let mut s = OfflineSession::new(
+            EngineParams {
+                voice_id: on,
+                ..params
+            },
+            true,
+        )?;
+        s.calibrate_with_speech(room, &enrol[..enrol.len().min((3.0 * FS) as usize)]);
+        let mut learned = None;
+        if on {
+            let vid = s.engine.voice_id().clone();
+            s.controller.set_voice_enrolling(true);
+            let _ = s.process(&enrol);
+            s.controller.set_voice_enrolling(false);
+            let _ = s.process(&[0.0; 480]);
+            match vid.learned().1 {
+                Some(Enrolled::Learned(p)) => {
+                    learned = Some((p.speech_secs, p.self_low));
+                    s.controller.set_voiceprint(Some(p));
+                }
+                other => anyhow::bail!("voice ID enrolment failed: {other:?}"),
+            }
+        }
+        let (out, _) = s.process(&x);
+        Ok((out, s.engine.gate_voice_vetoes(), learned))
+    };
+    let (off, _, _) = run(false)?;
+    let (on, vetoes, learned) = run(true)?;
+    let (enrolled_secs, self_low) = learned.unwrap_or((0.0, 0.0));
+    let heard = |y: &[f32]| {
+        let (mut h, mut t) = (0usize, 0usize);
+        for u in &v.other {
+            let seg = region(y, u.onset_s, u.offset_s);
+            h += seg.iter().filter(|s| **s != 0.0).count();
+            t += seg.len();
+        }
+        100.0 * h as f64 / t.max(1) as f64
+    };
+    // Longest run of non-zero output inside each of the other voice's utterances.
+    let leaks: Vec<f64> = v
+        .other
+        .iter()
+        .map(|u| {
+            let seg = region(&on, u.onset_s, u.offset_s);
+            let (mut best, mut run) = (0usize, 0usize);
+            for s in seg {
+                run = if *s != 0.0 { run + 1 } else { 0 };
+                best = best.max(run);
+            }
+            best as f64 / FS as f64
+        })
+        .collect();
+    let floor = 1e-6 * 0.03 * FS as f64;
+    let r = |y: &[f32], u: &crate::fixtures::Utterance| {
+        let e1 = energy(region(y, u.onset_s, u.onset_s + 0.03));
+        let e2 = energy(region(y, u.onset_s + 0.03, u.onset_s + 0.3)) / 9.0;
+        (10.0 * ((e1 + floor) / (e2 + floor)).log10()).max(-25.0)
+    };
+    let mut ok = 0;
+    let mut worst_e = f64::MAX;
+    for u in &v.me {
+        let deficit = r(&off, u) - r(&on, u);
+        if deficit <= 3.0 {
+            ok += 1;
+        }
+        let e_on = energy(region(&on, u.onset_s, u.offset_s));
+        let e_off = energy(region(&off, u.onset_s, u.offset_s)).max(1e-12);
+        let e_db = 10.0 * (e_on.max(1e-12) / e_off).log10();
+        worst_e = worst_e.min(e_db);
+        if std::env::var_os("RESONA_EVAL_VERBOSE").is_some() {
+            eprintln!(
+                "    me {:6.2}s: onset deficit {deficit:+5.1} dB, energy {e_db:+5.1} dB",
+                u.onset_s
+            );
+        }
+    }
+    let res = VoiceIdResult {
+        enrolled_secs,
+        self_low,
+        other_heard_off_pct: heard(&off),
+        other_heard_on_pct: heard(&on),
+        other_leak_max_s: leaks.iter().copied().fold(0.0, f64::max),
+        other_leak_mean_s: leaks.iter().sum::<f64>() / leaks.len().max(1) as f64,
+        me_onsets_ok: ok,
+        me_onsets_total: v.me.len(),
+        me_worst_energy_db: worst_e,
+        vetoes,
+    };
+    eprintln!(
+        "voice ID: other voice heard {:.0} % → {:.0} % (longest {:.2} s, mean {:.2} s), your onsets {}/{}, your worst sentence {:+.1} dB, learned from {:.1} s (self {:.2})",
+        res.other_heard_off_pct,
+        res.other_heard_on_pct,
+        res.other_leak_max_s,
+        res.other_leak_mean_s,
+        res.me_onsets_ok,
+        res.me_onsets_total,
+        res.me_worst_energy_db,
+        res.enrolled_secs,
+        res.self_low
+    );
+    Ok(Some(res))
 }
 
 fn region(x: &[f32], a: f64, b: f64) -> &[f32] {
@@ -370,6 +514,12 @@ pub fn run(
         );
         chatter.push(c);
     }
+    let voiceid = match (&man.voiceid, only) {
+        (Some(v), o) if o.is_none_or(|o| o.contains(&"voiceid".to_string())) => {
+            eval_voiceid(dir, v, params)?
+        }
+        _ => None,
+    };
     // Latency.
     let (measured, reported) = measure_latency(params)?;
     // Block timing on the café 10 dB mix (all compute inline, worst case).
@@ -453,6 +603,34 @@ pub fn run(
         format!("= {onset_total}"),
         onset_fail == 0,
     );
+    // "Only my voice" on the espeak scene (espeak's voices sound alike to the speaker model, so
+    // these limits are looser than real voices achieve; see docs/DECISIONS.md).
+    if let Some(v) = &voiceid {
+        add(
+            "Voice ID: other voice heard (% of its samples, gate alone = 100)".into(),
+            v.other_heard_on_pct,
+            "≤ 50 %".into(),
+            v.other_heard_on_pct <= 50.0,
+        );
+        add(
+            "Voice ID: longest stretch of the other voice heard (s)".into(),
+            v.other_leak_max_s,
+            "≤ 2.5 s".into(),
+            v.other_leak_max_s <= 2.5,
+        );
+        add(
+            "Voice ID: your onsets kept".into(),
+            v.me_onsets_ok as f64,
+            format!("≥ {}", v.me_onsets_total - 1),
+            v.me_onsets_ok + 1 >= v.me_onsets_total,
+        );
+        add(
+            "Voice ID: your quietest sentence vs voice ID off (dB)".into(),
+            v.me_worst_energy_db,
+            "≥ −2.5 dB".into(),
+            v.me_worst_energy_db >= -2.5,
+        );
+    }
     let worst_sil = results
         .iter()
         .filter(|r| gate_scope(r))
@@ -595,6 +773,7 @@ pub fn run(
         presets: choice.label(),
         mixes: results,
         chatter,
+        voiceid,
         latency_measured_ms: lm,
         latency_reported_ms: lr,
         block_timing: timing,
@@ -699,6 +878,21 @@ pub fn markdown(r: &EvalReport) -> String {
         s += &format!(
             "| {} | {} | {:.2} | {} |\n",
             c.scene, c.openings, c.per_10s, c.nonzero_samples
+        );
+    }
+    if let Some(v) = &r.voiceid {
+        s += &format!(
+            "\n**Only my voice** (another voice {:+.0} dB, taking turns with you): other voice heard {:.0} % with voice ID off → {:.0} % on (longest {:.2} s, mean {:.2} s per sentence); your onsets {}/{}, your quietest sentence {:+.1} dB; learned from {:.1} s of speech (self-match {:.2}).\n",
+            crate::fixtures::VOICEID_OTHER_DB,
+            v.other_heard_off_pct,
+            v.other_heard_on_pct,
+            v.other_leak_max_s,
+            v.other_leak_mean_s,
+            v.me_onsets_ok,
+            v.me_onsets_total,
+            v.me_worst_energy_db,
+            v.enrolled_secs,
+            v.self_low
         );
     }
     s += "\n| Check | Value | Threshold | Result |\n|---|---:|---|---|\n";

@@ -48,6 +48,16 @@ enum Cmd {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Voice ID: enrol a voice from WAVs, then score other WAVs against it (cosine similarity,
+    /// per window and whole file), with timing.
+    VoiceId {
+        #[arg(long, required = true, num_args = 1..)]
+        enrol: Vec<PathBuf>,
+        #[arg(required = true)]
+        test: Vec<PathBuf>,
+        #[arg(long, default_value_t = 1.0)]
+        window: f32,
+    },
     /// Generate test fixtures (TTS speech + synthetic noise scenes + SNR mixes + manifest).
     GenFixtures {
         #[arg(long, default_value = "test-fixtures/generated/eval")]
@@ -170,6 +180,52 @@ fn main() -> anyhow::Result<()> {
                 t.elapsed().as_secs_f64() / (x.len() as f64 / 48_000.0),
                 s.engine.latency() as f64 / 48.0
             );
+        }
+        Cmd::VoiceId {
+            enrol,
+            test,
+            window,
+        } => {
+            let to16 = |path: &PathBuf| -> anyhow::Result<Vec<f32>> {
+                let x = wav::read_48k_mono(path)?;
+                let mut d = resona_dsp::resample::Decimate3::new();
+                let mut out = vec![0.0; x.len() / 3 + 160];
+                let mut n = 0;
+                for c in x.chunks_exact(480) {
+                    n += d.process(c, &mut out[n..]);
+                }
+                out.truncate(n);
+                Ok(out)
+            };
+            let mut emb = resona_ai::SpeakerEmbedder::new()?;
+            let mut acc = vec![0.0f32; resona_ai::speaker::EMB_DIM];
+            for p in &enrol {
+                let e = emb.embed(&to16(p)?)?;
+                acc.iter_mut().zip(e.iter()).for_each(|(a, b)| *a += b);
+            }
+            resona_ai::speaker::normalise(&mut acc);
+            let w = (window * 16_000.0) as usize;
+            for p in &test {
+                let x = to16(p)?;
+                let t = std::time::Instant::now();
+                let whole = resona_ai::speaker::similarity(&acc, &emb.embed(&x)?);
+                let tw = t.elapsed().as_secs_f64() * 1e3;
+                let mut wins = Vec::new();
+                let mut ms = 0.0;
+                for c in x.chunks_exact(w) {
+                    let t = std::time::Instant::now();
+                    wins.push(resona_ai::speaker::similarity(&acc, &emb.embed(c)?));
+                    ms += t.elapsed().as_secs_f64() * 1e3;
+                }
+                println!(
+                    "{}: whole {whole:.3} ({tw:.1} ms) | {window} s windows {:?} ({:.1} ms each)",
+                    p.display(),
+                    wins.iter()
+                        .map(|v| (v * 100.0).round() / 100.0)
+                        .collect::<Vec<_>>(),
+                    ms / wins.len().max(1) as f64
+                );
+            }
         }
         Cmd::VoiceCheck {
             raw,
