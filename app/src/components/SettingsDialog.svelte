@@ -9,6 +9,9 @@
   let newSsid = $state(app.status?.ssid ?? "");
   let newPreset = $state(app.settings.active_preset);
   let exported = $state<string | null>(null);
+  const knowsVoice = $derived(
+    !!app.status?.voice_id.learned || !!app.status?.voice_id.learned_elsewhere,
+  );
 
   $effect(() => {
     void app.refreshDevices();
@@ -220,6 +223,26 @@
       {#if exported}<span class="muted small" role="status">Saved to {exported}</span>{/if}
     </div>
     <p class="muted small">Diagnostics contain settings, device names and timings — never audio.</p>
+    <div class="row">
+      <span class="muted small grow" id="forget-hint">
+        {#if knowsVoice}
+          For “Only my voice”, Resona keeps a voiceprint for each mic: 512 numbers that describe how
+          you sound. It can't be turned back into audio and never leaves this PC.
+        {:else}
+          Resona doesn't know your voice yet. Calibrating or a voice check teaches it, for “Only my
+          voice”.
+        {/if}
+      </span>
+      <button
+        class="btn"
+        aria-describedby="forget-hint"
+        disabled={!knowsVoice}
+        onclick={async () => {
+          await app.bridge?.forgetVoice();
+          app.notify("Resona forgot your voice");
+        }}>Forget my voice</button
+      >
+    </div>
   </section>
 
   <section>

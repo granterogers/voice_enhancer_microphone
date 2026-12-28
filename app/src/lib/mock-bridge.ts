@@ -121,6 +121,13 @@ export function createMockBridge(): Bridge {
   let bypass = frozen === "bypassed";
   let monitor = false;
   let monitorRaw = false;
+  // ?voice=0: your voice isn't learned yet; ?voice=elsewhere: learned on another mic only;
+  // ?voice=other: another voice is being kept out right now.
+  const voiceQ = q.get("voice");
+  let voiceLearned = voiceQ !== "0" && voiceQ !== "elsewhere";
+  let voiceElsewhere = voiceQ === "elsewhere";
+  let voiceResult: HostStatus["voice_id"]["last_result"] = "";
+  let voiceGen = 0;
   let takes = 0;
   let recording: HostStatus["recording"] = "idle";
   let calib: HostStatus["calibration"] = "idle";
@@ -226,6 +233,15 @@ export function createMockBridge(): Bridge {
       { direct: 0, call: 26.5, weak_call: 26.5, phone: 1 }[settings.listen_as] +
       settings.monitor_delay_ms,
     mic_silent: micSilent,
+    voice_id: {
+      available: true,
+      learned: voiceLearned,
+      learned_secs: voiceLearned ? 9.5 : 0,
+      learned_elsewhere: voiceElsewhere,
+      verdict: !voiceLearned || !params.voice_id ? "unknown" : voiceQ === "other" ? "other" : "me",
+      last_result: voiceResult,
+      result_gen: voiceGen,
+    },
   });
 
   const meters = (): UiMeters => {
@@ -280,6 +296,12 @@ export function createMockBridge(): Bridge {
     statusCbs.forEach((cb) => cb(s));
   };
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const learnVoice = () => {
+    voiceLearned = true;
+    voiceElsewhere = false;
+    voiceResult = "learned";
+    voiceGen += 1;
+  };
 
   return {
     kind: "mock",
@@ -335,7 +357,7 @@ export function createMockBridge(): Bridge {
       params.bypass_all = b;
     },
     async startCalibration(skipSpeech) {
-      // Same shape as the engine: 3 s quiet, then (after the first word) 4 s of talking.
+      // Same shape as the engine: 3 s quiet, then from the first word until you stop talking.
       const step = async (phase: HostStatus["calibration"], ms: number) => {
         calib = phase;
         for (let t = 0; t <= ms; t += 200) {
@@ -350,7 +372,10 @@ export function createMockBridge(): Bridge {
         calibProgress = 0;
         pushStatus();
         await wait(calibUnheard ? 1500 : 800); // waiting for the first word
-        if (!calibUnheard) await step("speech", 4000);
+        if (!calibUnheard) {
+          await step("speech", 4000);
+          learnVoice();
+        }
       }
       calibProgress = calibUnheard ? 0 : 1;
       calib = "done";
@@ -402,11 +427,15 @@ export function createMockBridge(): Bridge {
       await wait(30_000);
       if (me === takes && recording === "recording") {
         recording = "ready";
+        learnVoice();
         pushStatus();
       }
     },
     async voiceCheckFinish() {
-      if (recording === "recording") recording = "ready";
+      if (recording === "recording") {
+        recording = "ready";
+        learnVoice();
+      }
       pushStatus();
     },
     async voiceCheckReport() {
@@ -429,6 +458,12 @@ export function createMockBridge(): Bridge {
     },
     async setMonitorRaw(raw) {
       monitorRaw = raw;
+      pushStatus();
+    },
+    async forgetVoice() {
+      voiceLearned = false;
+      voiceElsewhere = false;
+      voiceResult = "";
       pushStatus();
     },
     async exportDiagnostics() {

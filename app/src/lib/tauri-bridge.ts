@@ -47,6 +47,7 @@ export function createTauriBridge(): Bridge {
     discardRecording: () => invoke("discard_recording"),
     setMonitor: (on) => invoke("set_monitor", { on }),
     setMonitorRaw: (raw) => invoke("set_monitor_raw", { raw }),
+    forgetVoice: () => invoke("forget_voice"),
     voiceCheckStart: () => invoke("voice_check_start"),
     voiceCheckFinish: () => invoke("voice_check_finish"),
     voiceCheckReport: () => invoke("voice_check_report"),

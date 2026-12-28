@@ -38,9 +38,9 @@ const SILENT_METERS: UiMeters = {
   noise_floor_db: -65,
 };
 
-/** Params that differ only by trim/bypass still count as "the preset". */
+/** Params that differ only by trim/bypass/only-my-voice still count as "the preset". */
 function presetShape(p: EngineParams): EngineParams {
-  return { ...p, input_trim_db: 0, bypass_all: false };
+  return { ...p, input_trim_db: 0, bypass_all: false, voice_id: true };
 }
 
 class AppState {

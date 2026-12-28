@@ -3648,6 +3648,7 @@ dependencies = [
  "log",
  "ndarray",
  "nnnoiseless",
+ "realfft",
  "serde",
  "tract-onnx",
 ]

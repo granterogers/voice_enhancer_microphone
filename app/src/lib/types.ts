@@ -72,6 +72,8 @@ export interface EngineParams {
   limiter_enabled: boolean;
   limiter_ceiling_db: number;
   bypass_all: boolean;
+  /** Only my voice: keep voices that aren't yours out (needs your voice learned on this mic). */
+  voice_id: boolean;
   chain_version: number;
 }
 
@@ -166,6 +168,24 @@ export interface HostStatus {
   monitor_latency_ms: number;
   /** The mic has sent only digital silence for a few seconds (Windows privacy block, muted). */
   mic_silent: boolean;
+  voice_id: VoiceIdStatus;
+}
+
+/** "Only my voice": Resona knows how you sound and keeps other voices out of your call. */
+export interface VoiceIdStatus {
+  /** The speaker model loaded (false only if it failed). */
+  available: boolean;
+  /** Your voice is known on the current microphone. */
+  learned: boolean;
+  /** Seconds of your speech it was learned from. */
+  learned_secs: number;
+  /** Learned on another microphone, not this one. */
+  learned_elsewhere: boolean;
+  /** Right now: another voice is being kept out ("other"), it's you ("me"), or "unknown". */
+  verdict: "unknown" | "me" | "other";
+  /** The last attempt to learn your voice, and a counter that changes with each attempt. */
+  last_result: "" | "learned" | "too_short";
+  result_gen: number;
 }
 
 /** How "Hear yourself" sounds: Resona's own output, or a simulation of a caller's end. */

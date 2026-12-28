@@ -122,18 +122,21 @@ impl AppState {
     }
 
     fn apply_preset(&self, app: &AppHandle, id: &str) -> R<EngineParams> {
-        let (preset, trim) = {
+        let (preset, trim, voice_id) = {
             let g = self.inner.lock().unwrap();
             (
                 g.presets
                     .get(id)
                     .ok_or_else(|| format!("unknown preset {id}"))?,
                 g.params.input_trim_db,
+                g.params.voice_id,
             )
         };
-        // A preset sets the sound; the mic's input trim belongs to the device, so it's kept.
+        // A preset sets the sound; the mic's input trim belongs to the device and "only my
+        // voice" to the user, so both are kept.
         let p = EngineParams {
             input_trim_db: trim,
+            voice_id,
             bypass_all: false,
             ..preset.params
         };
@@ -269,6 +272,9 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings)
     if old.tidy_cable != s.tidy_cable {
         cable::apply(&app, s.tidy_cable, true);
     }
+    if old.advanced != s.advanced {
+        fit_main(&app, s.advanced);
+    }
     if old.autostart != s.autostart {
         let al = app.autolaunch();
         let r = if s.autostart {
@@ -337,6 +343,12 @@ fn voice_check_save(app: AppHandle, state: State<'_, AppState>) -> R<String> {
         .map_err(e2s)?;
     log::info!("voice check saved");
     Ok(dir.display().to_string())
+}
+
+/// Forget the user's voice ("only my voice") on every microphone.
+#[tauri::command]
+fn forget_voice(state: State<'_, AppState>) {
+    state.host.forget_voices();
 }
 
 /// Open a saved voice check's folder in Explorer (only folders under Documents\Resona).
@@ -544,6 +556,21 @@ fn register_hotkeys(app: &AppHandle, s: &Settings) {
         if let Err(e) = r {
             log::warn!("couldn't register {acc}: {e}");
         }
+    }
+}
+
+/// The window has a fixed size (it can't be resized or maximized; its content scrolls): the
+/// main column, plus the Advanced panel beside it when that's on.
+const MAIN_WIDTH: f64 = 440.0;
+const ADVANCED_WIDTH: f64 = 480.0;
+const MAIN_HEIGHT: f64 = 720.0;
+
+fn fit_main(app: &AppHandle, advanced: bool) {
+    if let Some(w) = app.get_webview_window("main") {
+        let width = MAIN_WIDTH + if advanced { ADVANCED_WIDTH } else { 0.0 };
+        // A window the user can't resize can still be sized from code.
+        let _ = w.set_size(tauri::LogicalSize::new(width, MAIN_HEIGHT));
+        let _ = w.set_maximizable(false);
     }
 }
 
@@ -952,8 +979,10 @@ pub fn run() {
                 let _ = app.autolaunch().enable();
             }
             register_hotkeys(app.handle(), &settings);
+            fit_main(app.handle(), settings.advanced);
             let tidy_cable = settings.tidy_cable;
             host.set_listen(settings.listen_as, settings.monitor_delay_ms);
+            host.set_voice_dir(&dir);
             app.manage(AppState {
                 host,
                 inner: Mutex::new(Inner {
@@ -1034,6 +1063,7 @@ pub fn run() {
             voice_check_report,
             voice_check_save,
             open_voice_check_folder,
+            forget_voice,
             set_monitor_raw,
             discard_recording,
             export_diagnostics,

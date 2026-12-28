@@ -243,6 +243,7 @@ impl EngineParams {
         });
         n.gate = GateParams::default();
         n.input_trim_db = self.input_trim_db;
+        n.voice_id = self.voice_id;
         n.hp_enabled = self.hp_enabled;
         n.hp_hz = self.hp_hz;
         if matches!(self.denoiser, DenoiserKind::Rnnoise | DenoiserKind::Off) {
